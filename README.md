@@ -33,7 +33,7 @@ runtime/
 - 家园/道具：背包、种子仓、家园建筑、旱田/良田块数、道具详情
 
 采集分帧执行（奇波每帧 60 只，道具与详情每帧 40 个），不卡帧。切换角色或场景会取消本次请求并回传错误。
-奇波部分迁自 [home.inventory](https://github.com/kato-megumi-0923/AzurLua-Mods) 的 MIT 实现，保留其许可。
+采集逻辑演化自作者自己的 [home.inventory](https://github.com/kato-megumi-0923/AzurLua-Mods)。
 
 ### 特殊奇波超视距雷达 `kibo.hudrange`
 
@@ -113,6 +113,9 @@ cd mods/kogyoku.petbridge && lua test.lua       # 采集器阶段流转、空牧
 
 模组源码统一放在 `mods/<模组 id>/`，`runtime/` 只放二进制与引导文件。
 
-## 许可
+## 来源与许可
 
-采集模组中迁自 home.inventory 的奇波部分保留其 MIT 许可；雷达模组沿用原作者说明与 MIT 许可。
+- 采集桥、采集模组：作者自研（演化自作者本人的 `home.inventory`）。
+- 雷达模组：基于原版修改，原作者说明随包分发（`mods/kibo.hudrange/README.md`）。
+- `runtime/AzurLuaHost.dll`、`runtime/xinput1_4.dll`：来自 [AzurLua](https://github.com/horizon8964/AzurLua) 框架，
+  MIT License，Copyright (c) 2026 horizon8964。分发这些二进制时保留其许可声明，全文见 `THIRD-PARTY-NOTICES.md`。
