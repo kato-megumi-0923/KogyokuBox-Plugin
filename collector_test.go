@@ -26,7 +26,7 @@ func luaBinary(t *testing.T) string {
 func runLua(t *testing.T, script string) []byte {
 	t.Helper()
 	cmd := exec.Command(luaBinary(t), script)
-	cmd.Dir = "collector"
+	cmd.Dir = filepath.Join("mods", "kogyoku.petbridge")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("lua %s 失败: %v\n%s", script, err, out)
@@ -74,7 +74,7 @@ func TestCollectorSnapshotContract(t *testing.T) {
 
 // TestCollectorScriptsCompile 在缺少解释器时也能保证脚本语法正确。
 func TestCollectorScriptsCompile(t *testing.T) {
-	entries, err := filepath.Glob(filepath.Join("collector", "*.lua"))
+	entries, err := filepath.Glob(filepath.Join("mods", "kogyoku.petbridge", "*.lua"))
 	if err != nil || len(entries) == 0 {
 		t.Fatalf("没有找到采集器脚本: %v", err)
 	}

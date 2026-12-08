@@ -43,7 +43,7 @@ KogyokuPetPlugin.exe --runtime-bridge
 
 ## 游戏侧采集器
 
-游戏侧代码在 `collector/`，沿用 `home.inventory` 的奇波初始化、分批采集（每帧 60 只）和快照组装，保留该部分的 MIT 许可。
+游戏侧模组源码统一放在 `mods/<模组 id>/`，采集模组是 `mods/kogyoku.petbridge/`，沿用 `home.inventory` 的奇波初始化、分批采集（每帧 60 只）和快照组装，保留该部分的 MIT 许可。
 
 `mod.lua` 接入 AzurLua 模组的启动、tick 和停止回调，从 `ctx.pet_bridge` 领取请求并回传结果。本地 AzurLua 原型（`runtime/bootstrap.lua`、`native/pet_bridge.hpp`）已经提供这个接口；发布版 AzurLua 尚未包含，因此 `mod.ini` 默认 `enabled=false`，模组在缺少接口时报告 `waiting_bridge` 而不执行采集。
 
@@ -53,7 +53,7 @@ KogyokuPetPlugin.exe --runtime-bridge
 
 ```bash
 go test ./...            # 协议、桥、客户端与采集器契约
-cd collector && lua test.lua   # 采集器阶段流转、空牧场/空图鉴
+cd mods/kogyoku.petbridge && lua test.lua   # 采集器阶段流转、空牧场/空图鉴
 ```
 
 仓库不附带 Lua 解释器。`go test` 中涉及采集器的用例在找不到 `lua` 时会跳过，设置 `LUA_BIN` 指向解释器即可启用：
@@ -62,4 +62,4 @@ cd collector && lua test.lua   # 采集器阶段流转、空牧场/空图鉴
 LUA_BIN=/path/to/lua go test ./...
 ```
 
-`collector/contract.lua` 会输出一份所有集合字段为空的快照，Go 侧据此确认数组字段输出 `[]` 而不是 `{}`——后者会让 `encoding/json` 拒绝整包快照。
+`mods/kogyoku.petbridge/contract.lua` 会输出一份所有集合字段为空的快照，Go 侧据此确认数组字段输出 `[]` 而不是 `{}`——后者会让 `encoding/json` 拒绝整包快照。

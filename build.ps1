@@ -27,20 +27,25 @@ try {
     Copy-Item -LiteralPath $exe, (Join-Path $PSScriptRoot 'manifest.json') -Destination $stage
     $runtimeStage = Join-Path $stage 'runtime'
     New-Item -ItemType Directory -Path (Join-Path $runtimeStage 'runtime') -Force | Out-Null
-    New-Item -ItemType Directory -Path (Join-Path $runtimeStage 'mods\kogyoku.petbridge') -Force | Out-Null
-    New-Item -ItemType Directory -Path (Join-Path $runtimeStage 'mods\kibo.hudrange') -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'runtime\AzurLuaHost.dll') -Destination $runtimeStage
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'runtime\xinput1_4.dll') -Destination $runtimeStage
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'runtime\runtime\bootstrap.lua') -Destination (Join-Path $runtimeStage 'runtime')
-    $modStage = Join-Path $runtimeStage 'mods\kogyoku.petbridge'
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'collector\mod.ini') -Destination $modStage
-    foreach ($name in @('mod.lua', 'dispatch.lua', 'collector.lua', 'stages.lua', 'stages_items.lua')) {
-        Copy-Item -LiteralPath (Join-Path $PSScriptRoot "collector\$name") -Destination $modStage
+    # 源码统一在 mods\<id>\：整个目录拷进去，去掉只用于本地测试的文件。
+    # enabled.ini 也由这里的目录列表生成，新增模组不用再改脚本。
+    $enabledText = ""
+    foreach ($dir in Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'mods') -Directory) {
+        $target = Join-Path $runtimeStage ('mods\' + $dir.Name)
+        New-Item -ItemType Directory -Path $target -Force | Out-Null
+        Copy-Item -Path (Join-Path $dir.FullName '*') -Destination $target -Force
+        foreach ($dev in @('test.lua', 'contract.lua', 'LICENSE')) {
+            $devPath = Join-Path $target $dev
+            if (Test-Path -LiteralPath $devPath) { Remove-Item -LiteralPath $devPath -Force }
+        }
+        $enabledText += $dir.Name + "=1" + [Environment]::NewLine
     }
-    Copy-Item -Path (Join-Path $PSScriptRoot 'runtime\mods\kibo.hudrange\*') -Destination (Join-Path $runtimeStage 'mods\kibo.hudrange')
-    # The host reads enabled.ini first and falls back to each mod.ini.
     $utf8 = New-Object System.Text.UTF8Encoding($false)
-    [System.IO.File]::WriteAllText((Join-Path $runtimeStage 'enabled.ini'), "[mods]`r`nkogyoku.petbridge=1`r`nkibo.hudrange=1`r`n", $utf8)
+    $enabledText = "[mods]" + [Environment]::NewLine + $enabledText
+    [System.IO.File]::WriteAllText((Join-Path $runtimeStage 'enabled.ini'), $enabledText, $utf8)
     [System.IO.File]::WriteAllText((Join-Path $runtimeStage 'loader.ini'), "[loader]`r`ngraphics_library=`r`n", $utf8)
 
     $zip = Join-Path $output "KogyokuPetPlugin-$($manifest.version)-windows-$Architecture.zip"
