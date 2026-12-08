@@ -234,9 +234,12 @@ func removeGameSide(gameExe, runtimeDir string) (gameInstallResult, error) {
 	proxyPath := filepath.Join(gameDir, gameProxyName)
 
 	// 只有确认这份 ini 是我们写的才动，避免误删别的加载器配置。
+	// 没有 ini 时视为我们放的代理（安装时总会写 ini），仍按哈希清理。
+	iniOurs := true
 	if raw, err := os.ReadFile(iniPath); err == nil {
 		text := decodeUTF16LE(raw)
-		if strings.Contains(text, filepath.Join(runtimeDir, gameHostName)) {
+		iniOurs = strings.Contains(text, filepath.Join(runtimeDir, gameHostName))
+		if iniOurs {
 			if restored, err := restoreBackup(iniPath); err != nil {
 				return result, err
 			} else if !restored {
@@ -245,6 +248,12 @@ func removeGameSide(gameExe, runtimeDir string) (gameInstallResult, error) {
 		}
 	}
 
+	// ini 已被别的加载器接管时不删代理：它可能正被对方复用，删掉会让对方也失效。
+	if !iniOurs {
+		result.OK = true
+		result.GameDir = gameDir
+		return result, nil
+	}
 	own, err := fileDigest(filepath.Join(runtimeDir, gameProxyName))
 	if err == nil {
 		if current, err := fileDigest(proxyPath); err == nil && current == own {

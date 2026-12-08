@@ -111,6 +111,10 @@ func TestRemoveGameSideLeavesForeignINI(t *testing.T) {
 	if err != nil || string(got) != string(foreign) {
 		t.Fatalf("foreign ini was removed: %q err=%v", got, err)
 	}
+	// 代理可能正被对方复用，也不能被删。
+	if proxy, err := os.ReadFile(filepath.Join(gameDir, gameProxyName)); err != nil || string(proxy) != "proxy payload" {
+		t.Fatalf("proxy removed while foreign ini is active: %q err=%v", proxy, err)
+	}
 }
 
 func TestInstallGameSideRejectsMissingInputs(t *testing.T) {
