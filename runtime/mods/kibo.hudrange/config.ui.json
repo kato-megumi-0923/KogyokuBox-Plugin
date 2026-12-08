@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "title": "特殊奇波超视距雷达（安全防封优化版）",
+  "description": "修复原版每秒死循环写内存的Bug；默认采用「安全脉冲模式」：平时内存100%保持官方原版1225（0写入），进图自动扫3秒、按V键扫描5秒后立刻自动恢复原值；按F9可切换常驻显示。",
+  "fields": [
+    {
+      "key": "range_m",
+      "type": "integer",
+      "label": "探测范围（米）",
+      "description": "特殊奇波（异色/巨大/星彩）屏幕边缘提示距离，默认 5000 米",
+      "min": 50,
+      "max": 50000,
+      "step": 50,
+      "default": 5000
+    },
+    {
+      "key": "pulse_sec",
+      "type": "integer",
+      "label": "按 V 键单次扫描持续秒数",
+      "description": "按下 V 键后显示全图奇波图标的秒数，到时自动恢复官方原版数值 1225",
+      "min": 2,
+      "max": 30,
+      "step": 1,
+      "default": 5
+    },
+    {
+      "key": "always_on",
+      "type": "checkbox",
+      "label": "默认开启常驻显示（关闭则为安全脉冲模式）",
+      "description": "游戏中可随时按 F9 键在「安全脉冲模式」与「常驻显示模式」之间切换",
+      "default": false
+    }
+  ]
+}

@@ -1,6 +1,10 @@
 {
   "id": "kogyoku.pets",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "protocol_version": 1,
-  "entry": "KogyokuPetPlugin.exe"
+  "entry": "KogyokuPetPlugin.exe",
+  "mods": [
+    "kogyoku.petbridge",
+    "kibo.hudrange"
+  ]
 }

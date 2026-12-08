@@ -28,6 +28,7 @@ try {
     $runtimeStage = Join-Path $stage 'runtime'
     New-Item -ItemType Directory -Path (Join-Path $runtimeStage 'runtime') -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $runtimeStage 'mods\kogyoku.petbridge') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $runtimeStage 'mods\kibo.hudrange') -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'runtime\AzurLuaHost.dll') -Destination $runtimeStage
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'runtime\xinput1_4.dll') -Destination $runtimeStage
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'runtime\runtime\bootstrap.lua') -Destination (Join-Path $runtimeStage 'runtime')
@@ -36,9 +37,10 @@ try {
     foreach ($name in @('mod.lua', 'dispatch.lua', 'collector.lua', 'stages.lua', 'stages_items.lua')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot "collector\$name") -Destination $modStage
     }
+    Copy-Item -Path (Join-Path $PSScriptRoot 'runtime\mods\kibo.hudrange\*') -Destination (Join-Path $runtimeStage 'mods\kibo.hudrange')
     # The host reads enabled.ini first and falls back to each mod.ini.
     $utf8 = New-Object System.Text.UTF8Encoding($false)
-    [System.IO.File]::WriteAllText((Join-Path $runtimeStage 'enabled.ini'), "[mods]`r`nkogyoku.petbridge=1`r`n", $utf8)
+    [System.IO.File]::WriteAllText((Join-Path $runtimeStage 'enabled.ini'), "[mods]`r`nkogyoku.petbridge=1`r`nkibo.hudrange=1`r`n", $utf8)
     [System.IO.File]::WriteAllText((Join-Path $runtimeStage 'loader.ini'), "[loader]`r`ngraphics_library=`r`n", $utf8)
 
     $zip = Join-Path $output "KogyokuPetPlugin-$($manifest.version)-windows-$Architecture.zip"
