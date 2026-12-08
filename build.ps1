@@ -1,6 +1,6 @@
+# -ReleaseURL also writes build/release.json (url + sha256) for the in-app installer.
 param(
     [ValidateSet('amd64', 'arm64', '386')][string]$Architecture = 'amd64',
-    # 传入发布包的下载地址后额外生成 build/release.json，小玉按 url + sha256 安装。
     [string]$ReleaseURL = ''
 )
 
