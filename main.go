@@ -21,6 +21,7 @@ type request struct {
 type response struct {
 	ProtocolVersion int             `json:"protocol_version"`
 	PetsExport      json.RawMessage `json:"pets_export,omitempty"`
+	Inventory       json.RawMessage `json:"inventory,omitempty"`
 	Error           string          `json:"error,omitempty"`
 	State           string          `json:"state,omitempty"`
 }
@@ -76,7 +77,7 @@ func runFindGame() error {
 }
 
 // The host starts a fresh process for each refresh. Only the response goes to stdout.
-func serve(in io.Reader, out io.Writer, collect func() (json.RawMessage, error)) error {
+func serve(in io.Reader, out io.Writer, collect func() (json.RawMessage, json.RawMessage, error)) error {
 	reply := response{ProtocolVersion: protocolVersion}
 	line := bufio.NewScanner(in)
 	line.Buffer(make([]byte, 1024), 16<<10)
@@ -89,26 +90,27 @@ func serve(in io.Reader, out io.Writer, collect func() (json.RawMessage, error))
 	case req.Command != "read_pets":
 		reply.Error = "不支持该插件命令"
 	default:
-		snapshot, err := collect()
+		pets, inventory, err := collect()
 		if err != nil {
 			reply.Error = err.Error()
 			if errors.Is(err, errRuntimeNotReady) {
 				reply.State = "waiting_runtime"
 			}
 		} else {
-			reply.PetsExport = snapshot
+			reply.PetsExport = pets
+			reply.Inventory = inventory
 		}
 	}
 	return json.NewEncoder(out).Encode(reply)
 }
 
-func collectPets() (json.RawMessage, error) {
+func collectPets() (json.RawMessage, json.RawMessage, error) {
 	running, err := gameRunning()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !running {
-		return nil, fmt.Errorf("%w：未检测到运行中的《蓝色星原：旅谣》", errRuntimeNotReady)
+		return nil, nil, fmt.Errorf("%w：未检测到运行中的《蓝色星原：旅谣》", errRuntimeNotReady)
 	}
 	return readRuntimePets()
 }

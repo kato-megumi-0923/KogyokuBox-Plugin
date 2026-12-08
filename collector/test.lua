@@ -1,15 +1,22 @@
 local stages = require("stages")
+local items = require("stages_items")
 local new_collector = require("collector")
 
 local current = nil
 local calls = 0
 local finished = 0
-local snapshot = '{"total_pets":1,"pets":[{"guid":"sample","pet_id":1}]}'
+local pets_snapshot = '{"total_pets":1,"pets":[{"guid":"sample","pet_id":1}]}'
+local items_snapshot = '{"schema":2,"items":[]}'
+local snapshot = '{"protocol_version":1,"pets_export":' .. pets_snapshot .. ',"inventory":' .. items_snapshot .. '}'
+-- 一次请求按固定顺序跑完奇波与家园两段。
 local expected = {
   { stages.init, "ready" },
   { stages.batch, "more" },
   { stages.batch, "done" },
-  { stages.finish, snapshot },
+  { stages.finish, pets_snapshot },
+  { items.init, "ready" },
+  { items.batch, "done" },
+  { items.finish, items_snapshot },
 }
 local collector = new_collector(function(code)
   calls = calls + 1
@@ -64,6 +71,9 @@ assert(cleanup_calls == 1 and finished == 3)
 for _, source in pairs(stages) do
   assert(load(source))
 end
+for _, source in pairs(items) do
+  assert(load(source))
+end
 
 L_PetStore = { getPetList = function() return {{guid = "sample", petId = 1}} end }
 L_PlayerStore = { getPlayerId = function() return 42 end }
@@ -76,9 +86,11 @@ assert(imported.request(function(payload, err)
   assert(not err, err)
   assert(payload:match('"total_pets":%s*1'))
   assert(payload:match('"guid":%s*"sample"'))
+  assert(payload:match('"inventory":%s*{'))
+  assert(payload:match('"item_count":%s*0'))
   finished = finished + 1
 end))
-for _ = 1, 3 do imported.tick() end
+for _ = 1, 10 do imported.tick() end
 assert(finished == 4)
 
 local dispatch = require("dispatch")
@@ -94,7 +106,7 @@ end, function(id, payload, err)
   assert(id == 101 and payload and not err)
   replies = replies + 1
 end)
-for _ = 1, 4 do tick() end
+for _ = 1, 7 do tick() end
 assert(reads == 1 and replies == 1)
 tick()
 assert(reads == 2 and replies == 1)
@@ -135,7 +147,7 @@ ctx.pet_bridge = {
 }
 mod.on_start(ctx)
 assert(status == "active" and gameCalls == 0)
-for _ = 1, 4 do mod.on_tick() end
+for _ = 1, 7 do mod.on_tick() end
 assert(replies == 2)
 local count = gameCalls
 mod.on_stop()

@@ -33,7 +33,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'runtime\runtime\bootstrap.lua') -Destination (Join-Path $runtimeStage 'runtime')
     $modStage = Join-Path $runtimeStage 'mods\kogyoku.petbridge'
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'collector\mod.ini') -Destination $modStage
-    foreach ($name in @('mod.lua', 'dispatch.lua', 'collector.lua', 'stages.lua')) {
+    foreach ($name in @('mod.lua', 'dispatch.lua', 'collector.lua', 'stages.lua', 'stages_items.lua')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot "collector\$name") -Destination $modStage
     }
     # The host reads enabled.ini first and falls back to each mod.ini.

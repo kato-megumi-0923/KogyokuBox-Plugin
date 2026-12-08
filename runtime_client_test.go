@@ -33,11 +33,11 @@ func TestRuntimeSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := requestRuntimePets(runtimeEndpoint{Port: port, Token: token})
+	got, _, err := requestRuntimePets(runtimeEndpoint{Port: port, Token: token})
 	if err != nil || string(got) != string(snapshot) {
 		t.Fatalf("snapshot = %s, err = %v", got, err)
 	}
-	if _, err := requestRuntimePets(runtimeEndpoint{Port: port, Token: "invalid"}); err == nil {
+	if _, _, err := requestRuntimePets(runtimeEndpoint{Port: port, Token: "invalid"}); err == nil {
 		t.Fatal("accepted invalid local session token")
 	}
 }

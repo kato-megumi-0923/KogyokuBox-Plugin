@@ -27,9 +27,9 @@ func TestServe(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer
 			calls := 0
-			if err := serve(strings.NewReader(tc.request+"\n"), &out, func() (json.RawMessage, error) {
+			if err := serve(strings.NewReader(tc.request+"\n"), &out, func() (json.RawMessage, json.RawMessage, error) {
 				calls++
-				return snapshot, tc.sourceErr
+				return snapshot, nil, tc.sourceErr
 			}); err != nil {
 				t.Fatal(err)
 			}
