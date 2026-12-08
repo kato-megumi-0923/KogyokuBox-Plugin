@@ -1,188 +1,223 @@
+-- 特殊奇波超视距雷达 · 安全脉冲版
+-- 平时保持游戏原值（外圈 1225，即 35 米，零写入）；按 V 短暂拉远并自动还原，
+-- 按 F9 在「安全脉冲」与「常驻」之间切换；离开世界或停用模组时立即还原。
+
 local mod = { manages_status = true }
 
-local worldType = nil
-local record = nil
-local scene_key = nil
-local pulse_timer = 0
-local always_on = false
-local prev_v_down = false
-local prev_f9_down = false
-local auto_scan_pending = true
-local tick_accum = 0
+local KEY_SCAN, KEY_PIN = 0x56, 0x78 -- V / F9
+local BASE_OUTER, BASE_HUD = 1225, 100
+local AUTO_SCAN_SEC = 3.0
+local SAMPLE_GAP = 0.25
 
-local VK_V   = 0x56 -- V键：点亮雷达 5 秒后自动还原原版 1225
-local VK_F9  = 0x78 -- F9键：切换「安全脉冲模式」与「常驻显示模式」
+local world_type -- AzurWorld 类型，查一次后复用
+local target -- 当前 HUD 管理器
+local target_tag -- 管理器标识，换图/换角色时会变
+local baseline -- 接管前的原值
+local pulse_left = 0
+local pinned = false
+local scan_blocked = true -- 新图需要先扫一次
+local scene_seen
+local scan_key, pin_key = false, false
+local since_sample = 0
 
-local function key_of(g, obj)
-  local ok, h = pcall(g.invoke, obj, 'GetHashCode', {})
-  if ok and type(h) == 'number' then return h end
+local function number_at(g, obj, field)
+  local ok, value = pcall(g.get, obj, field)
+  if ok and type(value) == "number" then
+    return value
+  end
 end
 
-local function current_scene_key(g)
-  -- 与奇波蛋标记使用同一个场景服务，覆盖 HUD 管理器被复用的切图。
-  local field = '<service>k__BackingField'
-  local ok, scene = pcall(g.get, worldType, field)
-  if not ok then
-    local ready, world = pcall(g.invoke, worldType, 'get_Instance', {})
-    if not ready or not world then return nil end
+local function stamp_of(g, obj)
+  local ok, hash = pcall(g.invoke, obj, "GetHashCode", {})
+  if ok and type(hash) == "number" then
+    return hash
+  end
+end
+
+local function scene_stamp(g)
+  local field = "<service>k__BackingField"
+  local ok, scene = pcall(g.get, world_type, field)
+  if not ok or not scene then
+    local ready, world = pcall(g.invoke, world_type, "get_Instance", {})
+    if not ready or not world then
+      return nil
+    end
     ok, scene = pcall(g.get, world, field)
   end
-  if ok and scene then return key_of(g, scene) end
+  if ok and scene then
+    return stamp_of(g, scene)
+  end
 end
 
--- 修复原作者 select(1, pcall(...)) 拿到布尔值 true 导致每秒死循环写内存的严重 Bug
-local function get_num(g, obj, field)
-  local ok, val = pcall(g.get, obj, field)
-  if ok and type(val) == 'number' then return val end
-  return nil
-end
-
-local function range_sq(ctx)
-  local meters = ctx.setting('range_m', 5000)
-  if type(meters) ~= 'number' or meters < 50 then meters = 5000 end
+local function configured_sq(ctx)
+  local meters = ctx.setting("range_m", 5000)
+  if type(meters) ~= "number" or meters < 50 then
+    meters = 5000
+  end
   return meters * meters, meters
 end
 
-local function pulse_seconds(ctx)
-  local sec = ctx.setting('pulse_sec', 5)
-  if type(sec) ~= 'number' or sec < 1 then sec = 5 end
-  return sec
+local function configured_pulse(ctx)
+  local seconds = ctx.setting("pulse_sec", 5)
+  if type(seconds) ~= "number" or seconds < 1 then
+    seconds = 5
+  end
+  return seconds
 end
 
-local function restore(g, r)
-  local cur_o = get_num(g, r.obj, 'm_MainScreenOuterDistanceSqr')
-  if cur_o and cur_o ~= r.outer then
-    pcall(g.set, r.obj, 'm_MainScreenOuterDistanceSqr', r.outer)
+-- 把管理器上的两个距离字段恢复到接管前的值；只在不一致时写一次。
+local function release(g)
+  if not baseline then
+    return
   end
-  local cur_h = get_num(g, r.obj, 'm_MainScreenHudDistanceSqr')
-  if cur_h and cur_h > 1e10 then
-    pcall(g.set, r.obj, 'm_MainScreenHudDistanceSqr', r.hud)
+  local outer = number_at(g, baseline.obj, "m_MainScreenOuterDistanceSqr")
+  if outer and outer ~= baseline.outer then
+    pcall(g.set, baseline.obj, "m_MainScreenOuterDistanceSqr", baseline.outer)
   end
+  local hud = number_at(g, baseline.obj, "m_MainScreenHudDistanceSqr")
+  if hud and hud > 1e10 then
+    pcall(g.set, baseline.obj, "m_MainScreenHudDistanceSqr", baseline.hud)
+  end
+end
+
+local function drop_target()
+  target, target_tag, baseline = nil, nil, nil
+  pulse_left, since_sample = 0, 0
+  scan_blocked = true
 end
 
 function mod.on_start(ctx)
-  worldType = nil
-  record, scene_key = nil, nil
-  pulse_timer = 0
-  always_on = ctx.setting('always_on', false) == true
-  prev_v_down = false
-  prev_f9_down = false
-  auto_scan_pending = true
-  tick_accum = 0
+  world_type, target, target_tag, baseline, scene_seen = nil, nil, nil, nil, nil
+  pulse_left, since_sample = 0, 0
+  pinned = ctx.setting("always_on", false) == true
+  scan_key, pin_key = false, false
+  scan_blocked = true
 end
 
 function mod.on_tick(ctx, dt)
   if not ctx.world_ready() then
-    if record then restore(ctx.game, record) end
-    record, scene_key = nil, nil
-    pulse_timer, tick_accum = 0, 0
-    auto_scan_pending = true
+    if baseline then
+      release(ctx.game)
+    end
+    drop_target()
+    scene_seen = nil
     return
   end
 
   local step = math.min(math.max(dt or 0, 0), 0.5)
 
-  -- 检测按键（V键触发脉冲扫描，F9切换模式）
-  local v_down = false
-  local f9_down = false
+  local v_now, f9_now = false, false
   if ctx.key_down then
-    local ok1, r1 = pcall(ctx.key_down, VK_V)
-    if ok1 and r1 then v_down = true end
-    local ok2, r2 = pcall(ctx.key_down, VK_F9)
-    if ok2 and r2 then f9_down = true end
+    local ok1, pressed = pcall(ctx.key_down, KEY_SCAN)
+    v_now = ok1 and pressed == true
+    local ok2, held = pcall(ctx.key_down, KEY_PIN)
+    f9_now = ok2 and held == true
   end
-
-  if v_down and not prev_v_down then
-    pulse_timer = pulse_seconds(ctx)
+  if v_now and not scan_key then
+    pulse_left = configured_pulse(ctx)
   end
-  prev_v_down = v_down
-
-  if f9_down and not prev_f9_down then
-    always_on = not always_on
-    if not always_on then
-      pulse_timer = 0
+  scan_key = v_now
+  if f9_now and not pin_key then
+    pinned = not pinned
+    if not pinned then
+      pulse_left = 0
     end
   end
-  prev_f9_down = f9_down
-
-  if pulse_timer > 0 then
-    pulse_timer = math.max(0, pulse_timer - step)
+  pin_key = f9_now
+  if pulse_left > 0 then
+    pulse_left = math.max(0, pulse_left - step)
   end
 
-  tick_accum = tick_accum + step
-  if tick_accum < 0.25 then return end
-  tick_accum = 0
+  since_sample = since_sample + step
+  if since_sample < SAMPLE_GAP then
+    return
+  end
+  since_sample = 0
 
   local g = ctx.game
-  worldType = worldType or g.find('Lens.Gameplay.Modules.Azur', 'AzurWorld')
-  if not worldType then return end
+  world_type = world_type or g.find("Lens.Gameplay.Modules.Azur", "AzurWorld")
+  if not world_type then
+    return
+  end
 
-  local scene = current_scene_key(g)
+  -- 切图后 HUD 管理器会被复用，靠场景标识判断要不要重新扫一遍。
+  local scene = scene_stamp(g)
   if scene then
-    if scene_key and scene ~= scene_key then auto_scan_pending = true end
-    scene_key = scene
+    if scene_seen and scene ~= scene_seen then
+      scan_blocked = true
+    end
+    scene_seen = scene
   end
 
-  local ok, m = pcall(g.invoke, worldType, 'get_SpecialMonsterHudManager', {})
-  if not ok or not m then
-    auto_scan_pending = true
+  local ok, manager = pcall(g.invoke, world_type, "get_SpecialMonsterHudManager", {})
+  if not ok or not manager then
+    scan_blocked = true
     return
   end
 
-  local sq, meters = range_sq(ctx)
-  local k = key_of(g, m)
-  if not k then return end
-  if record and k ~= record.key then
-    restore(g, record)
-    record = nil
-    auto_scan_pending = true
-  end
-
-  local cur_o = get_num(g, m, 'm_MainScreenOuterDistanceSqr')
-  if not cur_o then
-    auto_scan_pending = true
+  local tag = stamp_of(g, manager)
+  if not tag then
     return
   end
-  local cur_h = get_num(g, m, 'm_MainScreenHudDistanceSqr')
-  if not record then
-    local outer, hud = cur_o, cur_h
-    if outer > 1e10 or outer == sq then outer = 1225 end
-    if not hud or hud > 1e10 then hud = 100 end
-    record = { key = k, obj = m, outer = outer, hud = hud }
+  if baseline and tag ~= target_tag then
+    release(g)
+    baseline = nil
+    scan_blocked = true
+  end
+  target, target_tag = manager, tag
+
+  local outer_now = number_at(g, manager, "m_MainScreenOuterDistanceSqr")
+  if not outer_now then
+    scan_blocked = true
+    return
+  end
+  if not baseline then
+    local outer, hud = outer_now, number_at(g, manager, "m_MainScreenHudDistanceSqr")
+    if outer > 1e10 or outer == configured_sq(ctx) then
+      outer = BASE_OUTER
+    end
+    if not hud or hud > 1e10 then
+      hud = BASE_HUD
+    end
+    baseline = { obj = manager, outer = outer, hud = hud }
   end
 
-  -- 新地图的 HUD 距离字段可读之后才开始计时。
-  local scan_now = auto_scan_pending and not always_on
-  local should_expand = always_on or scan_now or pulse_timer > 0
-  local target_o = should_expand and sq or record.outer
+  local sq, meters = configured_sq(ctx)
+  local want_scan = scan_blocked and not pinned
+  local should_pull = pinned or want_scan or pulse_left > 0
+  local outer_goal = should_pull and sq or baseline.outer
 
-  -- 仅在当前内存值与目标值真正不一致时才执行 1 次写入，平时 0 内存写入！
-  if cur_o ~= target_o then
-    pcall(g.set, m, 'm_MainScreenOuterDistanceSqr', target_o)
+  if outer_now ~= outer_goal then
+    pcall(g.set, manager, "m_MainScreenOuterDistanceSqr", outer_goal)
   end
-  if cur_h and cur_h > 1e10 then
-    pcall(g.set, m, 'm_MainScreenHudDistanceSqr', record.hud)
+  local hud_now = number_at(g, manager, "m_MainScreenHudDistanceSqr")
+  if hud_now and hud_now > 1e10 then
+    pcall(g.set, manager, "m_MainScreenHudDistanceSqr", baseline.hud)
   end
 
-  local verify_o = get_num(g, m, 'm_MainScreenOuterDistanceSqr')
-  if verify_o == target_o then
-    if scan_now then pulse_timer = math.max(pulse_timer, 3.0) end
-    auto_scan_pending = false
+  local actual = number_at(g, manager, "m_MainScreenOuterDistanceSqr")
+  if actual == outer_goal then
+    if want_scan then
+      pulse_left = math.max(pulse_left, AUTO_SCAN_SEC)
+    end
+    scan_blocked = false
   end
-  if always_on then
-    ctx.report('active', '常驻模式：特殊奇波范围 ' .. meters .. 'm (实测内存=' .. tostring(verify_o) .. '，按F9切回安全脉冲)')
-  elseif pulse_timer > 0 then
-    ctx.report('active', string.format('雷达扫描中 (%.1fs 后自动恢复原版1225，实测=%s)', pulse_timer, tostring(verify_o)))
+
+  if pinned then
+    ctx.report("active", "常驻：特殊奇波 " .. meters .. "m（内存=" .. tostring(actual) .. "，按 F9 回安全脉冲）")
+  elseif pulse_left > 0 then
+    ctx.report("active", string.format("脉冲扫描中：%.1fs 后还原 %d（内存=%s）", pulse_left, BASE_OUTER, tostring(actual)))
   else
-    ctx.report('active', '安全待机：内存已恢复原版1225 (实测=' .. tostring(verify_o) .. '，按V键扫描' .. pulse_seconds(ctx) .. '秒 / 按F9常驻)')
+    ctx.report("active", "待机：已还原 " .. BASE_OUTER .. "（内存=" .. tostring(actual) .. "，按 V 扫 " .. configured_pulse(ctx) .. " 秒 / F9 常驻）")
   end
 end
 
 function mod.on_stop(ctx)
-  if record then restore(ctx.game, record) end
-  record, scene_key = nil, nil
-  pulse_timer = 0
-  auto_scan_pending = true
+  if baseline then
+    release(ctx.game)
+  end
+  world_type, target, target_tag, baseline, scene_seen = nil, nil, nil, nil, nil
+  pulse_left, scan_blocked = 0, true
   return true
 end
 

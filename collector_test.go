@@ -23,19 +23,28 @@ func luaBinary(t *testing.T) string {
 	return ""
 }
 
-func runLua(t *testing.T, script string) []byte {
+func runLuaIn(t *testing.T, mod, script string) []byte {
 	t.Helper()
 	cmd := exec.Command(luaBinary(t), script)
-	cmd.Dir = filepath.Join("mods", "kogyoku.petbridge")
+	cmd.Dir = filepath.Join("mods", mod)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("lua %s 失败: %v\n%s", script, err, out)
+		t.Fatalf("lua %s/%s 失败: %v\n%s", mod, script, err, out)
 	}
 	return out
 }
 
+func runLua(t *testing.T, script string) []byte {
+	return runLuaIn(t, "kogyoku.petbridge", script)
+}
+
 func TestCollectorLuaSuite(t *testing.T) {
 	runLua(t, "test.lua")
+}
+
+// TestHudRangeLuaSuite 用假 ctx 跑雷达状态机：进图自动扫、V 脉冲、F9 常驻、停止还原。
+func TestHudRangeLuaSuite(t *testing.T) {
+	runLuaIn(t, "kibo.hudrange", "test.lua")
 }
 
 // TestCollectorSnapshotContract 校验 Lua 采集器的输出能直接喂给小玉的

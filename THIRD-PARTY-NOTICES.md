@@ -33,7 +33,6 @@ SOFTWARE.
 
 ## 特殊奇波超视距雷达
 
-`mods/kibo.hudrange/` 源自社区流传的 `kibo.hudrange.zip`。原包只有 `mod.ini`、`main.lua`、
-`config.ui.json` 与一份 README，**没有作者署名，也没有许可声明**，因此这里无法列出准确的版权方。
-本仓库在其基础上修复了每秒死循环写内存的问题，并改写为「安全脉冲版」，改动说明见
-`mods/kibo.hudrange/README.md`。若原作者认领或要求署名/下架，请联系处理。
+`mods/kibo.hudrange/` 的**行为**参照社区流传的 `kibo.hudrange.zip`（原作者已在 Discord 宣布停更，
+原包没有作者署名与许可声明）。本仓库版本是**独立实现**：按观察到的行为重新编写，不包含原包代码，
+因此本仓库不主张该模组的第三方许可义务；行为一致性与改动说明见 `mods/kibo.hudrange/README.md`。
