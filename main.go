@@ -28,18 +28,51 @@ type response struct {
 var errRuntimeNotReady = errors.New("等待游戏采集组件连接")
 
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "--runtime-bridge" {
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-		defer stop()
-		if err := runRuntimeBridge(ctx); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+	if len(os.Args) > 1 {
+		if code, handled := runMode(os.Args[1], os.Args[2:]); handled {
+			os.Exit(code)
 		}
-		return
 	}
 	if err := serve(os.Stdin, os.Stdout, collectPets); err != nil {
 		os.Exit(1)
 	}
+}
+
+// runMode 处理工具类命令行模式；返回 handled=false 时按单次采集协议走 stdin。
+func runMode(command string, args []string) (int, bool) {
+	switch command {
+	case "--runtime-bridge":
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
+		if err := runRuntimeBridge(ctx); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1, true
+		}
+		return 0, true
+	case "--install-game":
+		return exitCode(runGameMode(args, true)), true
+	case "--remove-game":
+		return exitCode(runGameMode(args, false)), true
+	case "--find-game":
+		return exitCode(runFindGame()), true
+	}
+	return 0, false
+}
+
+func exitCode(err error) int {
+	if err != nil {
+		return 1
+	}
+	return 0
+}
+
+func runFindGame() error {
+	exe, err := findGameExecutable()
+	if err != nil {
+		_ = writeJSON(os.Stdout, map[string]any{"game": ""})
+		return err
+	}
+	return writeJSON(os.Stdout, map[string]any{"game": exe})
 }
 
 // The host starts a fresh process for each refresh. Only the response goes to stdout.
