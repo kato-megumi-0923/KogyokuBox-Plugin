@@ -1,0 +1,81 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+)
+
+const protocolVersion = 1
+
+type request struct {
+	ProtocolVersion int    `json:"protocol_version"`
+	Command         string `json:"command"`
+}
+
+type response struct {
+	ProtocolVersion int             `json:"protocol_version"`
+	PetsExport      json.RawMessage `json:"pets_export,omitempty"`
+	Error           string          `json:"error,omitempty"`
+	State           string          `json:"state,omitempty"`
+}
+
+var errRuntimeNotReady = errors.New("等待游戏采集组件连接")
+
+func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--runtime-bridge" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
+		if err := runRuntimeBridge(ctx); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if err := serve(os.Stdin, os.Stdout, collectPets); err != nil {
+		os.Exit(1)
+	}
+}
+
+// The host starts a fresh process for each refresh. Only the response goes to stdout.
+func serve(in io.Reader, out io.Writer, collect func() (json.RawMessage, error)) error {
+	reply := response{ProtocolVersion: protocolVersion}
+	line := bufio.NewScanner(in)
+	line.Buffer(make([]byte, 1024), 16<<10)
+	var req request
+	switch {
+	case !line.Scan() || json.Unmarshal(line.Bytes(), &req) != nil:
+		reply.Error = "请求格式无效"
+	case req.ProtocolVersion != protocolVersion:
+		reply.Error = "插件协议版本不兼容"
+	case req.Command != "read_pets":
+		reply.Error = "不支持该插件命令"
+	default:
+		snapshot, err := collect()
+		if err != nil {
+			reply.Error = err.Error()
+			if errors.Is(err, errRuntimeNotReady) {
+				reply.State = "waiting_runtime"
+			}
+		} else {
+			reply.PetsExport = snapshot
+		}
+	}
+	return json.NewEncoder(out).Encode(reply)
+}
+
+func collectPets() (json.RawMessage, error) {
+	running, err := gameRunning()
+	if err != nil {
+		return nil, err
+	}
+	if !running {
+		return nil, fmt.Errorf("%w：未检测到运行中的《蓝色星原：旅谣》", errRuntimeNotReady)
+	}
+	return readRuntimePets()
+}
