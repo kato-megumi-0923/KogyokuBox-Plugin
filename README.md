@@ -39,7 +39,7 @@ runtime/
 
 修复原版每秒死循环写内存的问题，默认「安全脉冲模式」：平时内存保持官方原版 `1225`（35 米，0 写入），
 进图自动扫 3 秒、按 `V` 扫 5 秒后自动恢复，按 `F9` 切换常驻。
-原作者说明随模组一起分发（`mods/kibo.hudrange/README.md`）。
+原包未标注作者与许可；本仓库版本是改写后的安全脉冲版，改动说明见 `mods/kibo.hudrange/README.md`。
 
 ## 运行链路
 
@@ -116,6 +116,6 @@ cd mods/kogyoku.petbridge && lua test.lua       # 采集器阶段流转、空牧
 ## 来源与许可
 
 - 采集桥、采集模组：作者自研（演化自作者本人的 `home.inventory`）。
-- 雷达模组：基于原版修改，原作者说明随包分发（`mods/kibo.hudrange/README.md`）。
+- 雷达模组：源自社区流传的 `kibo.hudrange.zip`（包内没有作者与许可信息），由本仓库修复死循环写内存问题并改写成安全脉冲版；如原作者看到并希望署名或移除，联系我们处理。
 - `runtime/AzurLuaHost.dll`、`runtime/xinput1_4.dll`：来自 [AzurLua](https://github.com/horizon8964/AzurLua) 框架，
   MIT License，Copyright (c) 2026 horizon8964。分发这些二进制时保留其许可声明，全文见 `THIRD-PARTY-NOTICES.md`。
