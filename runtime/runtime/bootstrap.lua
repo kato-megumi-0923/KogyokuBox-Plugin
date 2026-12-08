@@ -61,6 +61,9 @@ local function start(item)
     end
     function ctx.write_state(name,text) host.write_state(item.id,name,tostring(text)) end
     function ctx.key_down(vk) return host.key_down(vk) end
+    if item.id == "kogyoku.petbridge" and host.pet_take and host.pet_publish then
+        ctx.pet_bridge = { take = host.pet_take, publish = host.pet_publish }
+    end
     function ctx.import(id)
         local allowed=false;for _,dep in ipairs(item.depends) do if dep==id then allowed=true end end
         assert(allowed,"模块未声明依赖："..id);assert(active[id] and not active[id].failed_start and not faults[id],"依赖未启动或已失败："..id);return active[id].exports
