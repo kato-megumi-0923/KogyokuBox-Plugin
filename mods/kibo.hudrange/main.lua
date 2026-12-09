@@ -244,8 +244,31 @@ local function save_known_state(ctx, wid, known)
   pcall(ctx.write_state, "known_targets.txt", table.concat(lines, "\n"))
 end
 
+local function lookup_server_kind(g, world_cls, oid)
+  local oks, svc = pcall(g.invoke, world_cls, "get_service", {})
+  if not oks or not svc then return nil end
+  local okm, map_svc = pcall(g.get, svc, "map")
+  if not okm or not map_svc then return nil end
+  local oksm, srv = pcall(g.get, map_svc, "m_Server")
+  if not oksm or not srv then return nil end
+  local okd, dict = pcall(g.get, srv, "m_ObjectServerDatas")
+  if not okd or not dict then return nil end
+  local oki, obj = pcall(g.invoke, dict, "get_Item", { "System.Int32" }, oid)
+  if not oki or not obj then return nil end
+  local oksd, sd = pcall(g.get, obj, "_syncData")
+  if not oksd or not sd then return nil end
+  local st = number_at(g, sd, "<SpecialType>k__BackingField") or 0
+  local sv = number_at(g, sd, "<SpecialValue>k__BackingField") or 0
+  local ci = number_at(g, sd, "<ColorfulId>k__BackingField") or 0
+  if st ~= 0 or sv ~= 0 or ci ~= 0 then
+    return special_kind_label(st, ci)
+  end
+  return nil
+end
+
 -- 每 0.25s 捕获一次 SpecialMonsterHudManager.m_MainScreenTipsTargets 的瞬时坐标，
--- 防止传送/回主城时游戏只闪一下指引就清空导致 1 秒轮询漏抓。
+-- 防止传送/回主城时游戏只闪一下指引就清空导致 1 秒轮询漏抓；
+-- 同时校验 hadVaildSpecialMon 过滤切图瞬间残留的旧图目标，并立刻查出真实类型（星彩/闪光/异色）。
 local function capture_hud_targets(ctx, g, manager, world_cls)
   local hud_pos = hud_target_positions(g, manager)
   local has_any = false
@@ -264,14 +287,22 @@ local function capture_hud_targets(ctx, g, manager, world_cls)
   end
   local added = false
   for oid, pos in pairs(hud_pos) do
-    local entry = known[oid]
-    if entry then
-      entry.x, entry.y, entry.z = pos.x, pos.y, pos.z
-    else
-      known[oid] = { id = oid, kind = "特殊", x = pos.x, y = pos.y, z = pos.z }
-      added = true
-      if ctx and ctx.log then
-        ctx.log(string.format("cached HUD target world=%d oid=%s pos=(%.1f,%.1f,%.1f)", wid, tostring(oid), pos.x, pos.y, pos.z))
+    local okhv, hv = pcall(g.invoke, manager, "hadVaildSpecialMon", { "System.Int32", "System.Boolean" }, oid, false)
+    if not (okhv and hv == false) then
+      local entry = known[oid]
+      if entry then
+        entry.x, entry.y, entry.z = pos.x, pos.y, pos.z
+        if entry.kind == "特殊" then
+          local k = lookup_server_kind(g, world_cls, oid)
+          if k then entry.kind = k end
+        end
+      else
+        local kind = lookup_server_kind(g, world_cls, oid) or "特殊"
+        known[oid] = { id = oid, kind = kind, x = pos.x, y = pos.y, z = pos.z }
+        added = true
+        if ctx and ctx.log then
+          ctx.log(string.format("cached HUD target world=%d oid=%s kind=%s pos=(%.1f,%.1f,%.1f)", wid, tostring(oid), kind, pos.x, pos.y, pos.z))
+        end
       end
     end
   end
@@ -321,14 +352,18 @@ local function scan_server_specials(ctx, g, manager, world_cls)
   local dirty = false
   local hud_pos = hud_target_positions(g, manager)
   for oid, pos in pairs(hud_pos) do
-    local entry = known[oid]
-    if entry then
-      entry.x, entry.y, entry.z = pos.x, pos.y, pos.z
-    else
-      known[oid] = { id = oid, kind = "特殊", x = pos.x, y = pos.y, z = pos.z }
-      dirty = true
-      if ctx and ctx.log then
-        ctx.log(string.format("cached HUD target world=%d oid=%s pos=(%.1f,%.1f,%.1f)", wid, tostring(oid), pos.x, pos.y, pos.z))
+    local okhv, hv = pcall(g.invoke, manager, "hadVaildSpecialMon", { "System.Int32", "System.Boolean" }, oid, false)
+    if not (okhv and hv == false) then
+      local entry = known[oid]
+      if entry then
+        entry.x, entry.y, entry.z = pos.x, pos.y, pos.z
+      else
+        local kind = lookup_server_kind(g, world_cls, oid) or "特殊"
+        known[oid] = { id = oid, kind = kind, x = pos.x, y = pos.y, z = pos.z }
+        dirty = true
+        if ctx and ctx.log then
+          ctx.log(string.format("cached HUD target world=%d oid=%s kind=%s pos=(%.1f,%.1f,%.1f)", wid, tostring(oid), kind, pos.x, pos.y, pos.z))
+        end
       end
     end
   end
