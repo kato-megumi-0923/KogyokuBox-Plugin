@@ -31,6 +31,7 @@ runtime/
 
 - 奇波：列表、六维资质、词条、天赋、个体工种、小屋与仓库存放
 - 家园/道具：背包、种子仓、家园建筑、旱田/良田块数、道具详情
+- 果树：已种植果树的星级、成熟时间、水量与 DNA 果实掉落明细（`trees`，schema 3）
 
 采集分帧执行（奇波每帧 60 只，道具与详情每帧 40 个），不卡帧。切换角色或场景会取消本次请求并回传错误。
 采集逻辑演化自作者自己的 [home.inventory](https://github.com/kato-megumi-0923/AzurLua-Mods)。
@@ -75,7 +76,7 @@ runtime/
 ## 构建与发布
 
 ```powershell
-./build.ps1 -ReleaseURL https://github.com/kato-megumi-0923/KogyokuBox-Plugin/releases/download/v0.1.0/KogyokuPetPlugin-0.1.0-windows-amd64.zip
+./build.ps1 -ReleaseURL https://github.com/kato-megumi-0923/KogyokuBox-Plugin/releases/download/v0.1.1/KogyokuPetPlugin-0.1.1-windows-amd64.zip
 ```
 
 产物在 `build/`：ZIP 和 `release.json`（记录包 `url` 与 `sha256`）。

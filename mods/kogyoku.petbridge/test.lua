@@ -197,3 +197,32 @@ local sparse = assert(load(stages.finish))()
 for _, field in ipairs({ "product_pets", "comprehension", "labor_info", "talent_ids", "skills", "genes" }) do
   assert(sparse:find(empty_array('"' .. field .. '"')), field .. " 必须序列化成 []")
 end
+
+-- 果树：没数据必须输出 []；有数据时带星级、成熟时间与收获明细。
+package.loaded["__kogyoku_items_ctx"] = {
+  items = {}, by_id = {}, seed_by_id = {}, buildings = {}, trees = {},
+  farm_normal = 0, farm_fertile = 0, player_uid = "", player_name = "",
+  player_lv = 0, home_lv = 0, details = {},
+}
+local no_tree = assert(load(items.finish))()
+assert(no_tree:find('"schema":%s*3'))
+assert(no_tree:find('"tree_count":%s*0'))
+assert(no_tree:find('"trees":%s*%[%s*%]'), "空果树必须序列化成 []")
+
+package.loaded["__kogyoku_items_ctx"] = {
+  items = {}, by_id = {}, seed_by_id = {}, buildings = {},
+  trees = {
+    { guid = 11, build_id = 20331, seed_id = 58, star = 2, star_exp = 40, state = 3,
+      state_start_time = 100, state_finish_time = 200, water_num = 60, water_max = 60,
+      harvest = { { id = 402001, count = 18 } }, harvest_count = 18 },
+  },
+  farm_normal = 0, farm_fertile = 0, player_uid = "", player_name = "",
+  player_lv = 0, home_lv = 0, details = { ["402001"] = { name = "红果树果" } },
+}
+local with_tree = assert(load(items.finish))()
+assert(with_tree:find('"tree_count":%s*1'))
+assert(with_tree:find('"star":%s*2'))
+assert(with_tree:find('"state_finish_time":%s*200'))
+assert(with_tree:find('"harvest_count":%s*18'))
+assert(with_tree:find('"name":%s*"红果树果"'))
+
