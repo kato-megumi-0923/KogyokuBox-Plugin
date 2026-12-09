@@ -40,7 +40,7 @@ local function new_ctx(opts)
     end,
     report = function(state, message) end,
   }
-  return ctx, manager, keys, function() return writes end
+  return ctx, manager, keys, function() return writes end, settings
 end
 
 local function ticks(ctx, seconds)
@@ -112,6 +112,17 @@ check("进入世界拉远", manager4.outer == SQUARE)
 ctx4.world_ready = function() return false end
 mod.on_tick(ctx4, 0.1)
 check("离开世界后还原", manager4.outer == 1225)
+
+-- 7. 工具箱开关现场切换（command）
+local ctx5, manager5, _, _, settings5 = new_ctx()
+mod.on_start(ctx5)
+ticks(ctx5, 0.4)
+settings5.command = "on:1"
+ticks(ctx5, 0.4)
+check("工具箱开启后常驻", manager5.outer == SQUARE)
+settings5.command = "off:2"
+ticks(ctx5, 0.4)
+check("工具箱关闭后还原", manager5.outer == 1225)
 
 if failed > 0 then
   error(failed .. " 项失败")

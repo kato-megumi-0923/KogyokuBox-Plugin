@@ -19,6 +19,7 @@ local scan_blocked = true -- 新图需要先扫一次
 local scene_seen
 local scan_key, pin_key = false, false
 local since_sample = 0
+local last_cmd = ""
 
 local function number_at(g, obj, field)
   local ok, value = pcall(g.get, obj, field)
@@ -90,6 +91,9 @@ function mod.on_start(ctx)
   world_type, target, target_tag, baseline, scene_seen = nil, nil, nil, nil, nil
   pulse_left, since_sample = 0, 0
   pinned = ctx.setting("always_on", false) == true
+  -- 工具箱点开关时会写一个带序号的 command，运行时按它切换常驻；
+  -- F9 仍然只在游戏内切换，不会去改配置文件。
+  last_cmd = tostring(ctx.setting("command", ""))
   scan_key, pin_key = false, false
   scan_blocked = true
 end
@@ -105,6 +109,17 @@ function mod.on_tick(ctx, dt)
   end
 
   local step = math.min(math.max(dt or 0, 0), 0.5)
+
+  -- 工具箱开关写入 command（on/off + 序号）后立即应用；F9 只切内存，
+  -- 不回写配置，所以下一个命令序号变化前不会被覆盖。
+  local cmd = tostring(ctx.setting("command", "") or "")
+  if cmd ~= "" and cmd ~= last_cmd then
+    last_cmd = cmd
+    pinned = cmd:sub(1, 2) == "on"
+    if not pinned then
+      pulse_left = 0
+    end
+  end
 
   local v_now, f9_now = false, false
   if ctx.key_down then
