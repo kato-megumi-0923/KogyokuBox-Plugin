@@ -19,6 +19,7 @@ local scan_blocked = true -- 新图需要先扫一次
 local scene_seen
 local scan_key, pin_key = false, false
 local since_sample = 0
+local since_count, special_now = 0, nil
 local last_cmd = ""
 
 local function number_at(g, obj, field)
@@ -26,6 +27,92 @@ local function number_at(g, obj, field)
   if ok and type(value) == "number" then
     return value
   end
+end
+
+local function collection_count(value)
+  local ok, count = pcall(function() return value.Count end)
+  if ok and type(count) == "number" then
+    return count
+  end
+  ok, count = pcall(function() return value.Length end)
+  if ok and type(count) == "number" then
+    return count
+  end
+end
+
+local function special_count(g, manager, world_type)
+  for _, method in ipairs({
+    "get_SpecialMonsterCount", "get_SpecialMonsterHudCount", "get_HudCount",
+    "get_SpecialMonsterHudDataList", "get_SpecialMonsterHudDatas", "get_SpecialMonsterHudDataDic",
+  }) do
+    local ok, value = pcall(g.invoke, manager, method, {})
+    if ok then
+      if type(value) == "number" then
+        return value
+      end
+      local count = collection_count(value)
+      if count then
+        return count
+      end
+    end
+  end
+  for _, field in ipairs({
+    "m_SpecialMonsterHudDataList", "m_SpecialMonsterHudDatas", "m_SpecialMonsterHudDataDic",
+    "m_SpecialMonsterHudData", "m_SpecialMonsterList", "m_SpecialMonsters", "m_MonsterHudDatas",
+  }) do
+    local ok, value = pcall(g.get, manager, field)
+    if ok and value then
+      local count = collection_count(value)
+      if count then
+        return count
+      end
+    end
+  end
+  local ok, count = pcall(function()
+    local flags = CS.System.Enum.Parse(typeof(CS.System.Reflection.BindingFlags), "Public, NonPublic, Instance")
+    local t = manager:GetType()
+    local best
+    local fields = t:GetFields(flags)
+    for i = 0, fields.Length - 1 do
+      local name = tostring(fields[i].Name):lower()
+      if name:find("special", 1, true) or name:find("hud", 1, true) or name:find("monster", 1, true) then
+        local okv, value = pcall(function() return fields[i]:GetValue(manager) end)
+        if okv and value then
+          local c = collection_count(value)
+          if c and (not best or c > best) then
+            best = c
+          end
+        end
+      end
+    end
+    local props = t:GetProperties(flags)
+    for i = 0, props.Length - 1 do
+      local name = tostring(props[i].Name):lower()
+      if name:find("special", 1, true) or name:find("hud", 1, true) or name:find("monster", 1, true) then
+        local getter = props[i]:GetGetMethod(true)
+        if getter and getter.GetParameters().Length == 0 then
+          local okv, value = pcall(function() return props[i]:GetValue(manager, nil) end)
+          if okv and value then
+            local c = collection_count(value)
+            if c and (not best or c > best) then
+              best = c
+            end
+          end
+        end
+      end
+    end
+    return best
+  end)
+  if ok then
+    return count
+  end
+end
+
+local function status_with_count(text, count)
+  if type(count) == "number" then
+    return text .. "（发现=" .. tostring(count) .. "）"
+  end
+  return text
 end
 
 local function stamp_of(g, obj)
@@ -84,6 +171,7 @@ end
 local function drop_target()
   target, target_tag, baseline = nil, nil, nil
   pulse_left, since_sample = 0, 0
+  since_count, special_now = 0, nil
   scan_blocked = true
 end
 
@@ -181,6 +269,13 @@ function mod.on_tick(ctx, dt)
   end
   target, target_tag = manager, tag
 
+  since_count = since_count + step
+  if since_count >= 0.2 then
+    since_count = 0
+    special_now = special_count(g, manager, world_type)
+  end
+
+
   local outer_now = number_at(g, manager, "m_MainScreenOuterDistanceSqr")
   if not outer_now then
     scan_blocked = true
@@ -219,11 +314,11 @@ function mod.on_tick(ctx, dt)
   end
 
   if pinned then
-    ctx.report("active", "常驻：特殊奇波 " .. meters .. "m（内存=" .. tostring(actual) .. "，按 F9 回安全脉冲）")
+    ctx.report("active", status_with_count("常驻：特殊奇波 " .. meters .. "m（内存=" .. tostring(actual) .. "，按 F9 回安全脉冲）", special_now))
   elseif pulse_left > 0 then
-    ctx.report("active", string.format("脉冲扫描中：%.1fs 后还原 %d（内存=%s）", pulse_left, BASE_OUTER, tostring(actual)))
+    ctx.report("active", status_with_count(string.format("脉冲扫描中：%.1fs 后还原 %d（内存=%s）", pulse_left, BASE_OUTER, tostring(actual)), special_now))
   else
-    ctx.report("active", "待机：已还原 " .. BASE_OUTER .. "（内存=" .. tostring(actual) .. "，按 V 扫 " .. configured_pulse(ctx) .. " 秒 / F9 常驻）")
+    ctx.report("active", status_with_count("待机：已还原 " .. BASE_OUTER .. "（内存=" .. tostring(actual) .. "，按 V 扫 " .. configured_pulse(ctx) .. " 秒 / F9 常驻）", special_now))
   end
 end
 

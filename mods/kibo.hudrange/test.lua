@@ -6,7 +6,7 @@ local SQUARE = 5000 * 5000
 
 local function new_ctx(opts)
   opts = opts or {}
-  local manager = { outer = 1225, hud = 100, tag = 7 }
+  local manager = { outer = 1225, hud = 100, tag = 7, count = 3 }
   local scene = { tag = 11 }
   local world = { type = "AzurWorld" }
   local keys = {}
@@ -18,6 +18,7 @@ local function new_ctx(opts)
     if obj == scene and field == "<service>k__BackingField" then return scene end
     if field == "m_MainScreenOuterDistanceSqr" then return obj.outer end
     if field == "m_MainScreenHudDistanceSqr" then return obj.hud end
+    if field == "m_SpecialMonsterHudDataList" then return { Count = obj.count } end
   end
   function g.set(obj, field, value)
     writes = writes + 1
@@ -30,7 +31,8 @@ local function new_ctx(opts)
     if method == "get_Instance" then return world end
   end
   local settings = { range_m = 5000, pulse_sec = 5, always_on = opts.always_on or false }
-  local ctx = {
+  local ctx
+  ctx = {
     game = g,
     world_ready = function() return opts.ready ~= false end,
     key_down = function(vk) return keys[vk] == true end,
@@ -38,7 +40,7 @@ local function new_ctx(opts)
       if settings[key] == nil then return default end
       return settings[key]
     end,
-    report = function(state, message) end,
+    report = function(state, message) ctx.last = message end,
   }
   return ctx, manager, keys, function() return writes end, settings
 end
@@ -64,8 +66,9 @@ end
 -- 1. 进图自动扫 3 秒后还原原值
 local ctx, manager = new_ctx()
 mod.on_start(ctx)
-ticks(ctx, 0.4)
+ticks(ctx, 0.9)
 check("进图后拉到配置距离", manager.outer == SQUARE)
+check("上报带发现数量", tostring(ctx.last):find("发现=3", 1, true) ~= nil)
 ticks(ctx, 3.4)
 check("自动扫描结束回到 1225", manager.outer == 1225)
 
