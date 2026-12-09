@@ -217,14 +217,14 @@ package.loaded["__kogyoku_items_ctx"] = {
       harvest = { { id = 402001, count = 18 } }, harvest_count = 18 },
   },
   farm_normal = 0, farm_fertile = 0, player_uid = "", player_name = "",
-  player_lv = 0, home_lv = 0, details = { ["402001"] = { name = "红果树果" } },
+  player_lv = 0, home_lv = 0, details = { ["402001"] = { name = "红果" } },
 }
 local with_tree = assert(load(items.finish))()
 assert(with_tree:find('"tree_count":%s*1'))
 assert(with_tree:find('"star":%s*2'))
 assert(with_tree:find('"state_finish_time":%s*200'))
 assert(with_tree:find('"harvest_count":%s*18'))
-assert(with_tree:find('"name":%s*"红果树果"'))
+assert(with_tree:find('"name":%s*"红果树"'))
 
 -- 果树判据是 crop.homeBuildCropTreeData：已种植的良田 field_type 同样是 3，不能被算成树。
 L_HomeStore = { data = { buildingDatas = {}, buildingBag = {} } }

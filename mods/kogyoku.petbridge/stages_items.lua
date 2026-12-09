@@ -424,8 +424,12 @@ for _, tree in ipairs(ctx.trees or {}) do
     harvest[#harvest + 1] = { id = item.id, name = name, count = item.count }
   end
   local name = first
-  if name == "" then
+  if name ~= "" then
+    -- 果树名取果实名去「果」后缀再加「树」：淡味星语果 → 淡味星语果树。
+    name = name:gsub("果$", "果树")
+  else
     name = item_name(tree.seed_id):gsub("种子$", "")
+    if name ~= "" then name = name .. "树" end
   end
   trees[#trees + 1] = {
     guid = tree.guid,
