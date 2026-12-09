@@ -96,32 +96,39 @@ local function state_num(v)
   return n or 0
 end
 
--- 果树：crop.homeBuildCropTreeData 非空（或协议缓存 field_type == 3）。
--- 星级取种子表的 cropStar；收获明细取 dna_fruit_drop_result.reward.rewards。
-local function collect_tree(b, guid, bid, preTree)
+-- 协议缓存里每块已种植的地 field_type 都是 3，区分不了果树；真正的判据是
+-- crop.homeBuildCropTreeData 非空（只有果树有，良田为 nil）。
+local function tree_data_of(crop)
+  if crop == nil then return nil end
+  local ok, tree = pcall(function() return crop.homeBuildCropTreeData end)
+  if ok and tree ~= nil then return tree end
+  return nil
+end
+
+local function find_crop_info(guid)
+  if type(L_HomeStore) ~= "table" or type(L_HomeStore.data) ~= "table" then return nil end
+  local datas = L_HomeStore.data.buildingDatas
+  if type(datas) ~= "table" then return nil end
+  local bd = datas[guid]
+  if bd == nil then bd = datas[tostring(guid)] end
+  if bd == nil then
+    for k, v in pairs(datas) do
+      if tostring(k) == tostring(guid) then bd = v; break end
+    end
+  end
+  if type(bd) == "table" and type(bd.crop_info) == "table" then
+    return bd.crop_info
+  end
+  return nil
+end
+
+-- 果树：星级取种子表的 cropStar；收获明细取 dna_fruit_drop_result.reward.rewards。
+local function collect_tree(b, guid, bid, cropInfo, tree)
   local okCrop, crop = pcall(function() return b.crop end)
   if not okCrop or crop == nil then return end
   local seedId = num_of(crop, { "seedId", "seed_id" }, 0)
   if seedId <= 0 then return end
-
-  local cropInfo, fieldType = nil, 0
-  if type(L_HomeStore) == "table" and type(L_HomeStore.data) == "table" then
-    local datas = L_HomeStore.data.buildingDatas
-    if type(datas) == "table" then
-      local bd = datas[guid]
-      if bd == nil then bd = datas[tostring(guid)] end
-      if bd == nil then
-        for k, v in pairs(datas) do
-          if tostring(k) == tostring(guid) then bd = v; break end
-        end
-      end
-      if type(bd) == "table" and type(bd.crop_info) == "table" then
-        cropInfo = bd.crop_info
-        fieldType = tonumber(cropInfo.field_type) or 0
-      end
-    end
-  end
-  if not preTree and fieldType ~= 3 then return end
+  if tree == nil then return end
 
   local star, expireExp = 1, 0
   local okSeeds, seeds = pcall(function() return crop.tdHomeSeeds end)
@@ -129,11 +136,8 @@ local function collect_tree(b, guid, bid, preTree)
     local okStar, v = pcall(function() return seeds.cropStar end)
     if okStar and type(v) == "number" and v > 0 then star = math.floor(v) end
   end
-  local okTree, tree = pcall(function() return crop.homeBuildCropTreeData end)
-  if okTree and tree ~= nil then
-    local okExp, v = pcall(function() return tree.curStarLevelExp end)
-    if okExp and type(v) == "number" and v > 0 then expireExp = math.floor(v) end
-  end
+  local okExp, v = pcall(function() return tree.curStarLevelExp end)
+  if okExp and type(v) == "number" and v > 0 then expireExp = math.floor(v) end
 
   local okState, rawState = pcall(function() return crop.state end)
   local harvest, harvestCount = {}, 0
@@ -161,7 +165,7 @@ local function collect_tree(b, guid, bid, preTree)
       harvestCount = #drop.drop_ids
     end
   end
-  if harvestCount <= 0 and okTree and tree ~= nil then
+  if harvestCount <= 0 and type(tree) == "table" then
     local okList, list = pcall(function() return tree.dnaTreeFruitDropIdList end)
     if okList and list ~= nil then
       local okCnt, c = pcall(function() return list.Count end)
@@ -204,19 +208,20 @@ if type(L_HomeStore) == "table" then
             local okG, vG = pcall(function() return b[gk] end)
             if okG and type(vG) == "number" and vG > 0 then guid = vG; break end
           end
-          -- 果树和良田共用 buildId（20331），靠 crop.homeBuildCropTreeData 区分。
-          local preTree = false
-          local okCrop0, crop0 = pcall(function() return b.crop end)
-          if okCrop0 and crop0 ~= nil then
-            local okTree0, tree0 = pcall(function() return crop0.homeBuildCropTreeData end)
-            preTree = okTree0 and tree0 ~= nil
+          -- 果树和良田共用 buildId（20331），只有带 crop.homeBuildCropTreeData 的才是果树。
+          local cropInfo, treeData, isTree = nil, nil, false
+          if guid > 0 then
+            local okCrop, crop = pcall(function() return b.crop end)
+            if okCrop then treeData = tree_data_of(crop) end
+            cropInfo = find_crop_info(guid)
+            isTree = treeData ~= nil
           end
           if bid == 20161 then
             ctx.farm_normal = ctx.farm_normal + 1
-          elseif bid == 20331 and not preTree then
+          elseif bid == 20331 and not isTree then
             ctx.farm_fertile = ctx.farm_fertile + 1
           end
-          if guid > 0 then collect_tree(b, guid, bid, preTree) end
+          if isTree then collect_tree(b, guid, bid, cropInfo, treeData) end
           local okAuto, auto = pcall(function() return b.auto end)
           if okAuto and auto ~= nil then
             local okSeeds, seeds = pcall(function() return auto.seeds end)

@@ -226,3 +226,68 @@ assert(with_tree:find('"state_finish_time":%s*200'))
 assert(with_tree:find('"harvest_count":%s*18'))
 assert(with_tree:find('"name":%s*"红果树果"'))
 
+-- 果树判据是 crop.homeBuildCropTreeData：已种植的良田 field_type 同样是 3，不能被算成树。
+L_HomeStore = { data = { buildingDatas = {}, buildingBag = {} } }
+
+local function make_build(build_id, guid, seed, star, rewards, tree_data)
+  local build = {
+    buildId = build_id,
+    guid = guid,
+    crop = {
+      seedId = seed,
+      state = "GROW2: 3",
+      stateStartTime = 100,
+      finishTime = 200,
+      waterNum = 60,
+      waterMax = 60,
+      tdHomeSeeds = { cropStar = star },
+      homeBuildCropTreeData = tree_data,
+    },
+  }
+  L_HomeStore.data.buildingDatas[guid] = {
+    crop_info = {
+      field_type = 3,
+      seed_id = seed,
+      dna_fruit_drop_result = { reward = { rewards = rewards or {} } },
+    },
+  }
+  return build
+end
+
+local builds = {
+  make_build(20161, 1, 17, 2, {}, nil),
+  make_build(20331, 2, 18, 3, {}, nil),
+  make_build(20331, 3, 58, 1, { { itemid = 402001, itemnum = 18 } }, { curStarLevelExp = 0 }),
+}
+
+L_HomeStore = {
+  data = L_HomeStore.data,
+  getCsHomeStore = function()
+    return {
+      GetBuildDatas = function()
+        local index = 0
+        local e = { Current = nil }
+        function e:MoveNext()
+          index = index + 1
+          if index > #builds then return false end
+          self.Current = { Value = builds[index] }
+          return true
+        end
+        function e:Dispose() end
+        return { GetEnumerator = function() return e end }
+      end,
+    }
+  end,
+}
+
+package.loaded["__kogyoku_items_ctx"] = nil
+assert(load(items.init))()
+assert(load(items.batch))()
+local classified = assert(load(items.finish))()
+assert(classified:find('"tree_count":%s*1'), "只应采到 1 棵果树")
+assert(classified:find('"guid":%s*3'), "应采到带 homeBuildCropTreeData 的树")
+assert(classified:find('"farmlands":%s*{%s*"normal":%s*1,%s*"fertile":%s*1%s*}'), "良田不能被算成树")
+assert(classified:find('"harvest_count":%s*18'), "树的收获数量应取 dna 掉落")
+L_HomeStore = nil
+
+
