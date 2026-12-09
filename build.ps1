@@ -1,4 +1,4 @@
-# -ReleaseURL also writes build/release.json (url + sha256) for the in-app installer.
+﻿# -ReleaseURL also writes build/release.json (url + sha256) for the in-app installer.
 param(
     [ValidateSet('amd64', 'arm64', '386')][string]$Architecture = 'amd64',
     [string]$ReleaseURL = ''
@@ -41,7 +41,12 @@ try {
             $devPath = Join-Path $target $dev
             if (Test-Path -LiteralPath $devPath) { Remove-Item -LiteralPath $devPath -Force }
         }
-        $enabledText += $dir.Name + "=1" + [Environment]::NewLine
+        $defaultEnabled = '1'
+        $modIni = Join-Path $target 'mod.ini'
+        if ((Test-Path -LiteralPath $modIni) -and ((Get-Content -Raw -LiteralPath $modIni -Encoding UTF8) -match '(?m)^enabled\s*=\s*(false|0)\s*$')) {
+            $defaultEnabled = '0'
+        }
+        $enabledText += $dir.Name + "=" + $defaultEnabled + [Environment]::NewLine
     }
     $utf8 = New-Object System.Text.UTF8Encoding($false)
     $enabledText = "[mods]" + [Environment]::NewLine + $enabledText
