@@ -125,50 +125,6 @@ local function compute_target_hint(g, list)
   return string.format("%s · %dm", best.kind, meters)
 end
 
-local function collection_count(g, value)
-  if value == nil then
-    return nil
-  end
-  if type(value) == "userdata" then
-    local ok, count = pcall(g.invoke, value, "get_Count", {})
-    if ok and type(count) == "number" then
-      return count
-    end
-    ok, count = pcall(g.invoke, value, "get_Length", {})
-    if ok and type(count) == "number" then
-      return count
-    end
-    return nil
-  end
-  local ok, count = pcall(function() return value.Count end)
-  if ok and type(count) == "number" then
-    return count
-  end
-  ok, count = pcall(function() return value.Length end)
-  if ok and type(count) == "number" then
-    return count
-  end
-end
-
-local function hud_target_count(g, manager)
-  local best
-  for _, field in ipairs({
-    "m_MainScreenTipsTargets",
-    "inRangeMonsterSet",
-    "m_worldMap2AreaUid",
-    "m_SpecialMonsterHudDataList",
-  }) do
-    local ok, value = pcall(g.get, manager, field)
-    if ok and value ~= nil then
-      local count = collection_count(g, value)
-      if type(count) == "number" and (not best or count > best) then
-        best = count
-      end
-    end
-  end
-  return best
-end
-
 local function read_vec3(g, v)
   if not v then
     return nil
@@ -232,18 +188,6 @@ local function current_world_id(g, world_cls)
   return 0
 end
 
-local function save_known_state(ctx, wid, known)
-  if not ctx or not ctx.write_state then
-    return
-  end
-  local lines = { "worldId=" .. tostring(wid) }
-  for oid, e in pairs(known) do
-    lines[#lines + 1] = string.format("oid=%s kind=%s pos=(%.1f,%.1f,%.1f)",
-      tostring(oid), tostring(e.kind), e.x or 0, e.y or 0, e.z or 0)
-  end
-  pcall(ctx.write_state, "known_targets.txt", table.concat(lines, "\n"))
-end
-
 local function lookup_server_kind(g, world_cls, oid)
   local oks, svc = pcall(g.invoke, world_cls, "get_service", {})
   if not oks or not svc then return nil end
@@ -292,22 +236,17 @@ local function capture_hud_targets(ctx, g, manager, world_cls)
       local entry = known[oid]
       if entry then
         entry.x, entry.y, entry.z = pos.x, pos.y, pos.z
-        if entry.kind == "特殊" then
-          local k = lookup_server_kind(g, world_cls, oid)
-          if k then entry.kind = k end
-        end
       else
-        local kind = lookup_server_kind(g, world_cls, oid) or "特殊"
-        known[oid] = { id = oid, kind = kind, x = pos.x, y = pos.y, z = pos.z }
-        added = true
-        if ctx and ctx.log then
-          ctx.log(string.format("cached HUD target world=%d oid=%s kind=%s pos=(%.1f,%.1f,%.1f)", wid, tostring(oid), kind, pos.x, pos.y, pos.z))
+        local kind = lookup_server_kind(g, world_cls, oid)
+        if kind then
+          known[oid] = { id = oid, kind = kind, x = pos.x, y = pos.y, z = pos.z }
+          added = true
+          if ctx and ctx.log then
+            ctx.log(string.format("cached HUD target world=%d oid=%s kind=%s pos=(%.1f,%.1f,%.1f)", wid, tostring(oid), kind, pos.x, pos.y, pos.z))
+          end
         end
       end
     end
-  end
-  if added then
-    save_known_state(ctx, wid, known)
   end
   return added
 end
@@ -349,7 +288,6 @@ local function scan_server_specials(ctx, g, manager, world_cls)
     known_by_world[wid] = known
   end
 
-  local dirty = false
   local hud_pos = hud_target_positions(g, manager)
   for oid, pos in pairs(hud_pos) do
     local okhv, hv = pcall(g.invoke, manager, "hadVaildSpecialMon", { "System.Int32", "System.Boolean" }, oid, false)
@@ -358,11 +296,12 @@ local function scan_server_specials(ctx, g, manager, world_cls)
       if entry then
         entry.x, entry.y, entry.z = pos.x, pos.y, pos.z
       else
-        local kind = lookup_server_kind(g, world_cls, oid) or "特殊"
-        known[oid] = { id = oid, kind = kind, x = pos.x, y = pos.y, z = pos.z }
-        dirty = true
-        if ctx and ctx.log then
-          ctx.log(string.format("cached HUD target world=%d oid=%s kind=%s pos=(%.1f,%.1f,%.1f)", wid, tostring(oid), kind, pos.x, pos.y, pos.z))
+        local kind = lookup_server_kind(g, world_cls, oid)
+        if kind then
+          known[oid] = { id = oid, kind = kind, x = pos.x, y = pos.y, z = pos.z }
+          if ctx and ctx.log then
+            ctx.log(string.format("cached HUD target world=%d oid=%s kind=%s pos=(%.1f,%.1f,%.1f)", wid, tostring(oid), kind, pos.x, pos.y, pos.z))
+          end
         end
       end
     end
@@ -397,7 +336,6 @@ local function scan_server_specials(ctx, g, manager, world_cls)
           if not valid then
             if oid and known[oid] then
               known[oid] = nil
-              dirty = true
               if ctx and ctx.log then
                 ctx.log(string.format("removed target world=%d oid=%s reason=invalid", wid, tostring(oid)))
               end
@@ -420,26 +358,20 @@ local function scan_server_specials(ctx, g, manager, world_cls)
             end
             known[oid] = entry
             if is_new then
-              dirty = true
               if ctx and ctx.log then
                 ctx.log(string.format("cached SRV target world=%d oid=%s kind=%s pos=(%.1f,%.1f,%.1f)",
                   wid, tostring(oid), tostring(entry.kind), entry.x or 0, entry.y or 0, entry.z or 0))
               end
             end
           end
-        elseif oid and known[oid] and not hud_pos[oid] then
+        elseif oid and known[oid] then
           known[oid] = nil
-          dirty = true
           if ctx and ctx.log then
             ctx.log(string.format("removed target world=%d oid=%s reason=normal", wid, tostring(oid)))
           end
         end
       end
     end
-  end
-
-  if dirty then
-    save_known_state(ctx, wid, known)
   end
 
   local list = {}
@@ -450,15 +382,7 @@ local function scan_server_specials(ctx, g, manager, world_cls)
 end
 
 local function special_count(ctx, g, manager, world_cls)
-  local srv_cnt, list = scan_server_specials(ctx, g, manager, world_cls)
-  local hud_cnt = hud_target_count(g, manager)
-  if type(srv_cnt) == "number" and type(hud_cnt) == "number" then
-    return math.max(srv_cnt, hud_cnt), list
-  end
-  if type(srv_cnt) == "number" then
-    return srv_cnt, list
-  end
-  return hud_cnt, list
+  return scan_server_specials(ctx, g, manager, world_cls)
 end
 
 local function status_with_count(text, count, hint)
