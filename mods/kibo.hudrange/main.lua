@@ -539,7 +539,12 @@ function mod.on_start(ctx)
   since_count, special_now = 0, nil
   special_list, target_hint = {}, nil
   seen_ids, prev_count = {}, nil
-  known_by_world = {}
+  if ctx and type(ctx.session) == "table" then
+    ctx.session.known_by_world = ctx.session.known_by_world or {}
+    known_by_world = ctx.session.known_by_world
+  else
+    known_by_world = {}
+  end
   pinned = ctx.setting("always_on", false) == true
   -- 工具箱点开关时会写一个带序号的 command，运行时按它切换常驻；
   -- F9 仍然只在游戏内切换，不会去改配置文件。
@@ -726,7 +731,6 @@ function mod.on_stop(ctx)
   world_type, camera_type, target, target_tag, baseline, scene_seen = nil, nil, nil, nil, nil, nil
   special_list, target_hint = {}, nil
   seen_ids, prev_count = {}, nil
-  known_by_world = {}
   pulse_left, scan_blocked = 0, true
   return true
 end

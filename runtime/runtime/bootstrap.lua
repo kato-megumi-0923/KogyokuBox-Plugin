@@ -1,6 +1,6 @@
 local host, game = __AZML_HOST, __AZML_GAME
 local invoke = host.invoke or pcall
-local active, order, latest, elapsed, faults = {}, {}, {}, 1, {}
+local active, order, latest, elapsed, faults, sessions = {}, {}, {}, 1, {}, {}
 local base = { assert=assert, error=error, ipairs=ipairs, next=next, pairs=pairs,
     pcall=pcall, select=select, tonumber=tonumber, tostring=tostring, type=type,
     xpcall=xpcall, rawequal=rawequal, rawget=rawget, rawset=rawset,
@@ -31,7 +31,8 @@ local function start(item)
     end
     env._G=env
     local game_api={};for key,value in pairs(game) do game_api[key]=value end
-    local ctx={id=item.id,game=game_api}
+    sessions[item.id]=sessions[item.id] or {}
+    local ctx={id=item.id,game=game_api,session=sessions[item.id]}
     local world_type
     -- These are native read-only state checks. Never obtain the game's Lua
     -- PlayerManager during loading: its lazy getter can precede player creation.
