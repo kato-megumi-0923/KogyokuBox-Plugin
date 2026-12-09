@@ -5,7 +5,8 @@
   "entry": "KogyokuPetPlugin.exe",
   "mods": [
     "kogyoku.petbridge",
-    "kibo.hudrange"
+    "kibo.hudrange",
+    "kibo.aoi"
   ]
 }
 

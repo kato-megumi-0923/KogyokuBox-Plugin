@@ -18,7 +18,7 @@ local function new_ctx(opts)
     if obj == scene and field == "<service>k__BackingField" then return scene end
     if field == "m_MainScreenOuterDistanceSqr" then return obj.outer end
     if field == "m_MainScreenHudDistanceSqr" then return obj.hud end
-    if field == "m_SpecialMonsterHudDataList" then return { Count = obj.count } end
+    if field == "m_MainScreenTipsTargets" then return { Count = obj.count } end
   end
   function g.set(obj, field, value)
     writes = writes + 1
@@ -126,6 +126,18 @@ check("工具箱开启后常驻", manager5.outer == SQUARE)
 settings5.command = "off:2"
 ticks(ctx5, 0.4)
 check("工具箱关闭后还原", manager5.outer == 1225)
+
+-- 8. 待机时发现新特殊奇波自动触发 5 秒脉冲扫描
+local ctx6, manager6 = new_ctx()
+manager6.count = 0
+mod.on_start(ctx6)
+ticks(ctx6, 4.0)
+check("初始扫描后待机 1225", manager6.outer == 1225)
+manager6.count = 1
+ticks(ctx6, 1.3)
+check("发现新目标自动脉冲拉远", manager6.outer == SQUARE)
+ticks(ctx6, 5.4)
+check("自动脉冲 5 秒后还原 1225", manager6.outer == 1225)
 
 if failed > 0 then
   error(failed .. " 项失败")
