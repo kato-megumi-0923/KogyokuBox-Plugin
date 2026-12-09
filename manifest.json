@@ -1,6 +1,6 @@
 {
   "id": "kogyoku.pets",
-  "version": "0.1.2",
+  "version": "0.1.0",
   "protocol_version": 1,
   "entry": "KogyokuPetPlugin.exe",
   "mods": [
