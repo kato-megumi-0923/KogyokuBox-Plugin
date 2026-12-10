@@ -6,6 +6,16 @@
 - 插件版本：`0.1.0`
 - 协议版本：`1`
 
+## 截图
+
+小玉工具箱整体界面：
+
+![小玉工具箱整体界面](docs/screenshots/1-overview.png)
+
+设置 → 插件页：
+
+![设置 → 插件](docs/screenshots/2-settings-plugins.png)
+
 ## 包里有什么
 
 ```text
@@ -144,13 +154,3 @@ cd mods/kibo.hudrange && lua test.lua           # 雷达状态机与距离还原
 - 采集桥、采集模组：作者自研（演化自作者本人的 `home.inventory`）。
 - 雷达模组：行为参照社区流传的 `kibo.hudrange`（原包无作者与许可信息，作者已停更），代码为本仓库独立实现，不含原包代码。
 - `runtime/AzurLuaHost.dll`、`runtime/xinput1_4.dll`：来自 [AzurLua](https://github.com/horizon8964/AzurLua) 框架，MIT License，Copyright (c) 2026 horizon8964。分发这些二进制时保留其许可声明，全文见 `THIRD-PARTY-NOTICES.md`。
-
-## 截图
-
-小玉工具箱整体界面：
-
-![小玉工具箱整体界面](docs/screenshots/1-overview.png)
-
-设置 → 插件页：
-
-![设置 → 插件](docs/screenshots/2-settings-plugins.png)
