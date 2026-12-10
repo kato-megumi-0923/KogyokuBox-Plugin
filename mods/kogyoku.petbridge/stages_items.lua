@@ -17,13 +17,13 @@ local ctx = {
   player_lv = 0,
   home_lv = 0,
   chunk = 40,
-  accessories = {},       -- 饰品位：guid / id / quality / level
+  accessories = {},       -- 装备位：guid / id / quality / level
   accessory_done = 0,
   accessory_list = nil,
 }
 package.loaded["__kogyoku_items_ctx"] = ctx
 
--- 饰品仓库走 C_AccessoryMgr，guid 列表一次取回，逐帧读字段。
+-- 装备仓库走 C_AccessoryMgr，guid 列表一次取回，逐帧读字段。
 if C_AccessoryMgr ~= nil then
   local okList, list = pcall(function() return C_AccessoryMgr:getAccessoryGuidList() end)
   if okList and list ~= nil then ctx.accessory_list = list end
@@ -337,7 +337,7 @@ end
 ctx.done = last
 if last < #ctx.items then return "more" end
 
--- 饰品位：每次最多读 60 件，和道具分帧共享同一批 stage。
+-- 装备位：每次最多读 60 件，和道具分帧共享同一批 stage。
 if ctx.accessory_list ~= nil then
   local read = 0
   while ctx.accessory_done < ctx.accessory_list.Count and read < 60 do
