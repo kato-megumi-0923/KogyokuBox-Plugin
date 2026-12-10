@@ -493,26 +493,6 @@ for _, tree in ipairs(ctx.trees or {}) do
     name = first
     if name ~= "" then name = name:gsub("果$", "果树") end
   end
-  -- 未成熟时只展示本次预计的基础果实，避免把上一轮 dna_fruit_drop_result 里的
-  -- 品质果/惊喜果当成当前树正在结的果实；成熟后才展示实际掉落明细。
-  local state = tonumber(tree.state) or 0
-  local finish = tonumber(tree.state_finish_time) or 0
-  local mature = state == 4 or (finish > 0 and finish <= os.time())
-  if not mature then
-    local base = name
-    if base:match("果树$") then
-      base = base:gsub("果树$", "果")
-    elseif base:match("树$") then
-      base = base:gsub("树$", "果")
-    elseif base ~= "" then
-      base = base .. "果"
-    end
-    if base ~= "" then
-      harvest = { { id = 0, name = base, count = 0 } }
-    else
-      harvest = {}
-    end
-  end
   trees[#trees + 1] = {
     guid = tree.guid,
     build_id = tree.build_id,

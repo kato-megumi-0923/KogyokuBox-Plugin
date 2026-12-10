@@ -226,32 +226,23 @@ L_GameTpl = {
     }
   end,
 }
-local tree_ctx = {
+package.loaded["__kogyoku_items_ctx"] = {
   items = {}, by_id = {}, seed_by_id = {}, buildings = {},
   trees = {
     { guid = 11, build_id = 20331, seed_id = 58, star = 2, star_exp = 40, state = 3,
-      state_start_time = 100, state_finish_time = os.time() + 3600, water_num = 60, water_max = 60,
+      state_start_time = 100, state_finish_time = 200, water_num = 60, water_max = 60,
       harvest = { { id = 402001, count = 18 } }, harvest_count = 18 },
   },
   farm_normal = 0, farm_fertile = 0, player_uid = "", player_name = "",
   player_lv = 0, home_lv = 0, details = { ["402001"] = { name = "红果" } },
 }
-package.loaded["__kogyoku_items_ctx"] = tree_ctx
 local with_tree = assert(load(items.finish))()
 assert(with_tree:find('"tree_count":%s*1'))
 assert(with_tree:find('"star":%s*2'))
-assert(with_tree:find('"state_finish_time":%s*%d+'))
+assert(with_tree:find('"state_finish_time":%s*200'))
 assert(with_tree:find('"harvest_count":%s*18'))
 assert(with_tree:find('"name":%s*"星语果树"'))
-assert(with_tree:find('"name":%s*"星语果"'))
-assert(with_tree:find('"id":%s*0'))
-
--- 成熟后展示实际掉落明细，不替换成预计基础果实。
-tree_ctx.trees[1].state = 4
-package.loaded["__kogyoku_items_ctx"] = tree_ctx
-local mature_tree = assert(load(items.finish))()
-assert(mature_tree:find('"name":%s*"星语果树"'))
-assert(mature_tree:find('"name":%s*"红果"'))
+assert(not with_tree:find('"name":%s*"红果树"'))
 L_GameTpl = nil
 
 -- 果树判据是 crop.homeBuildCropTreeData：已种植的良田 field_type 同样是 3，不能被算成树。
