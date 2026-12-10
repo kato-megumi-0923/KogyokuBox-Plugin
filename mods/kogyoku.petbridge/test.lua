@@ -209,6 +209,23 @@ assert(no_tree:find('"schema":%s*3'))
 assert(no_tree:find('"tree_count":%s*0'))
 assert(no_tree:find('"trees":%s*%[%s*%]'), "空果树必须序列化成 []")
 
+-- 果树名按 seed_id 查种子表；不能取首个果实（果实可能带品质前缀，甚至不是同树种）。
+L_GameTpl = {
+  getHomeSeedsTpl = function()
+    return {
+      getTplById = function(_, id)
+        if id == 58 then return { id = 58, cropName = 1 } end
+        if id == 84 then return { id = 84, cropName = 1 } end
+        return nil
+      end,
+      getCropName = function(_, row)
+        if row.id == 58 then return "星语果树" end
+        if row.id == 84 then return "因子果树" end
+        return ""
+      end,
+    }
+  end,
+}
 package.loaded["__kogyoku_items_ctx"] = {
   items = {}, by_id = {}, seed_by_id = {}, buildings = {},
   trees = {
@@ -224,7 +241,9 @@ assert(with_tree:find('"tree_count":%s*1'))
 assert(with_tree:find('"star":%s*2'))
 assert(with_tree:find('"state_finish_time":%s*200'))
 assert(with_tree:find('"harvest_count":%s*18'))
-assert(with_tree:find('"name":%s*"红果树"'))
+assert(with_tree:find('"name":%s*"星语果树"'))
+assert(not with_tree:find('"name":%s*"红果树"'))
+L_GameTpl = nil
 
 -- 果树判据是 crop.homeBuildCropTreeData：已种植的良田 field_type 同样是 3，不能被算成树。
 L_HomeStore = { data = { buildingDatas = {}, buildingBag = {} } }

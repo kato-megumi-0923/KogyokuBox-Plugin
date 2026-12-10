@@ -414,6 +414,66 @@ local function item_name(id)
   return ""
 end
 
+-- 果树名必须取种子表的 cropName（星语果树 / 因子果树 / 源脉果树），
+-- 不能从首个果实推导：同一棵树可能掉多种果实，果实名还带「微甜 / 青涩的」品质前缀。
+local function read_tpl_name(tpl, row)
+  for _, fn in ipairs({ "getCropName", "getName", "getTitle" }) do
+    if type(tpl[fn]) == "function" then
+      local ok, name = pcall(function() return tpl[fn](tpl, row) end)
+      if ok and type(name) == "string" and name ~= "" then return name end
+    end
+  end
+  local ok, name = pcall(function() return row.cropName end)
+  if ok and type(name) == "string" and name ~= "" then return name end
+  return ""
+end
+
+local function seed_crop_name(seed_id)
+  if seed_id <= 0 or type(L_GameTpl) ~= "table" then return "" end
+  local tpl = ctx.seed_tpl
+  if tpl == nil then
+    local function usable(t)
+      if type(t) ~= "table" or type(t.getTplById) ~= "function" then return false end
+      local ok, row = pcall(t.getTplById, t, seed_id)
+      if not ok or type(row) ~= "table" then return false end
+      local okName, name = pcall(function() return row.cropName end)
+      return okName and name ~= nil and (type(t.getCropName) == "function" or type(t.getName) == "function")
+    end
+    for _, method in ipairs({ "getHomeSeedsTpl", "getHomeSeedTpl", "getSeedsTpl", "getSeedTpl" }) do
+      if type(L_GameTpl[method]) == "function" then
+        local ok, t = pcall(function() return L_GameTpl[method](L_GameTpl) end)
+        if ok and usable(t) then tpl = t; break end
+      end
+    end
+    if tpl == nil then
+      -- 不同版本 L_GameTpl 的 getter 名字可能不一样，按「能按 seed_id 查到带 cropName 的行」兜底发现。
+      local names, seen = {}, {}
+      local mt = getmetatable(L_GameTpl)
+      local sources = { L_GameTpl }
+      if mt ~= nil and type(mt.__index) == "table" then sources[#sources + 1] = mt.__index end
+      for _, src in ipairs(sources) do
+        for k, v in pairs(src) do
+          if type(k) == "string" and type(v) == "function" and not seen[k] and k:sub(1, 3) == "get" and k:sub(-3) == "Tpl" then
+            seen[k] = true
+            names[#names + 1] = k
+          end
+        end
+      end
+      table.sort(names)
+      for _, method in ipairs(names) do
+        local ok, t = pcall(function() return L_GameTpl[method](L_GameTpl) end)
+        if ok and usable(t) then tpl = t; break end
+      end
+    end
+    ctx.seed_tpl = tpl or false
+    tpl = ctx.seed_tpl
+  end
+  if tpl == false then return "" end
+  local okRow, row = pcall(tpl.getTplById, tpl, seed_id)
+  if not okRow or type(row) ~= "table" then return "" end
+  return read_tpl_name(tpl, row)
+end
+
 local trees = {}
 for _, tree in ipairs(ctx.trees or {}) do
   local harvest = {}
@@ -423,13 +483,15 @@ for _, tree in ipairs(ctx.trees or {}) do
     if first == "" then first = name end
     harvest[#harvest + 1] = { id = item.id, name = name, count = item.count }
   end
-  local name = first
-  if name ~= "" then
-    -- 果树名取果实名去「果」后缀再加「树」：淡味星语果 → 淡味星语果树。
-    name = name:gsub("果$", "果树")
-  else
+  -- 先查种子表；查不到再退回种子名，最后才用果实名兜底。
+  local name = seed_crop_name(tree.seed_id)
+  if name == "" then
     name = item_name(tree.seed_id):gsub("种子$", "")
-    if name ~= "" then name = name .. "树" end
+    if name ~= "" and not name:match("树$") then name = name .. "树" end
+  end
+  if name == "" then
+    name = first
+    if name ~= "" then name = name:gsub("果$", "果树") end
   end
   trees[#trees + 1] = {
     guid = tree.guid,
