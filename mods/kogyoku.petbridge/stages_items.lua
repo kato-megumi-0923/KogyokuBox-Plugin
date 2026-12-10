@@ -17,8 +17,17 @@ local ctx = {
   player_lv = 0,
   home_lv = 0,
   chunk = 40,
+  accessories = {},       -- 饰品位：guid / id / quality / level
+  accessory_done = 0,
+  accessory_list = nil,
 }
 package.loaded["__kogyoku_items_ctx"] = ctx
+
+-- 饰品仓库走 C_AccessoryMgr，guid 列表一次取回，逐帧读字段。
+if C_AccessoryMgr ~= nil then
+  local okList, list = pcall(function() return C_AccessoryMgr:getAccessoryGuidList() end)
+  if okList and list ~= nil then ctx.accessory_list = list end
+end
 
 local commonTpl = nil
 if type(L_GameTpl) == "table" then
@@ -327,6 +336,30 @@ for i = ctx.done + 1, last do
 end
 ctx.done = last
 if last < #ctx.items then return "more" end
+
+-- 饰品位：每次最多读 60 件，和道具分帧共享同一批 stage。
+if ctx.accessory_list ~= nil then
+  local read = 0
+  while ctx.accessory_done < ctx.accessory_list.Count and read < 60 do
+    local guid = ctx.accessory_list[ctx.accessory_done]
+    ctx.accessory_done = ctx.accessory_done + 1
+    read = read + 1
+    local ok, item = pcall(function() return C_AccessoryMgr:getAccessory(guid) end)
+    if ok and item ~= nil then
+      ctx.accessories[#ctx.accessories + 1] = {
+        guid = guid,
+        id = item.accessoryId,
+        quality = item.quality,
+        level = item.level,
+        grade = item.grade,
+        rarity = item.rarity,
+        locked = item.bLock and 1 or 0,
+        equip_hero = tostring(item.wearHero),
+      }
+    end
+  end
+  if ctx.accessory_done < ctx.accessory_list.Count then return "more" end
+end
 return "done"
 ]=],
 
@@ -512,7 +545,7 @@ end
 
 local out = {}
 out[#out + 1] = "{"
-out[#out + 1] = '  "schema": 3,'
+out[#out + 1] = '  "schema": 4,'
 out[#out + 1] = '  "player_uid": ' .. json_str(ctx.player_uid) .. ","
 out[#out + 1] = '  "player_name": ' .. json_str(ctx.player_name) .. ","
 out[#out + 1] = '  "player_lv": ' .. ctx.player_lv .. ","
@@ -557,6 +590,17 @@ for i = 1, #trees do
     t.guid, t.build_id, t.seed_id, json_str(t.name or ""), t.star or 1, t.star_exp or 0,
     t.state or 0, t.state_start_time or 0, t.state_finish_time or 0, t.water_num or 0, t.water_max or 0,
     t.harvest_count or 0, json_val(t.harvest or {}), comma)
+end
+out[#out + 1] = "  ],"
+out[#out + 1] = '  "accessory_count": ' .. #(ctx.accessories or {}) .. ","
+out[#out + 1] = '  "accessories": ['
+local accs = ctx.accessories or {}
+for i = 1, #accs do
+  local a = accs[i]
+  local comma = (i < #accs) and "," or ""
+  out[#out + 1] = string.format(
+    '    {"guid": %d, "id": %d, "quality": %d, "level": %d, "grade": %d, "rarity": %d, "locked": %d, "equip_hero": %s}%s',
+    a.guid, a.id or 0, a.quality or 0, a.level or 0, a.grade or 0, a.rarity or 0, a.locked or 0, json_str(a.equip_hero or "0"), comma)
 end
 out[#out + 1] = "  ],"
 out[#out + 1] = '  "item_details": ' .. json_val(ctx.details or {})
