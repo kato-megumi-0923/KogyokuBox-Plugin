@@ -28,7 +28,7 @@ runtime/
 ├─ enabled.ini                模组启停状态（一行一个模组）
 ├─ loader.ini                 宿主加载设置
 └─ mods/
-   ├─ kogyoku.petbridge/      奇波 / 家园数据采集
+   ├─ kogyoku.petbridge/      装备 / 家园 / 奇波数据采集
    ├─ kibo.hudrange/          特殊奇波超视距雷达
    └─ kibo.aoi/               实体加载范围扩大（可选）
 ```
@@ -37,7 +37,7 @@ runtime/
 
 ## 模组
 
-### 奇波 / 家园数据采集 `kogyoku.petbridge`
+### 装备 / 家园 / 奇波数据采集 `kogyoku.petbridge`
 
 按小玉的请求分批采集当前角色数据，回一份快照：
 
