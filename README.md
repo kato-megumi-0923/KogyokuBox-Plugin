@@ -1,108 +1,106 @@
-# KogyokuBox Game Plugin
+# KogyokuBox 游戏插件
 
-**English** | [简体中文](README.zh-CN.md)
-
-The official companion plugin bundle for [KogyokuBox](https://github.com/kato-megumi-0923/KogyokuBox), providing real-time game data sync and optional in-game utility mods.
+[小玉工具箱（KogyokuBox）](https://github.com/kato-megumi-0923/KogyokuBox) 的官方配套游戏插件包，集成了实时数据采集与实用游戏内辅助模组。
 
 > [!IMPORTANT]
-> **No manual file copying or extraction required!**  
-> Installation, updates, per-mod toggles, and clean uninstallation are all handled directly inside KogyokuBox under **Settings → Plugins (Experimental)**.
+> **普通玩家不需要手动解压或往游戏目录放文件！**  
+> 安装、更新、模组开关以及卸载还原，全部在小玉工具箱的 **设置 → 插件（实验性）** 里一站式完成。
 
 ---
 
-## Screenshots
+## 界面预览
 
-KogyokuBox overview:
+小玉工具箱整体界面：
 
-![KogyokuBox Overview](docs/screenshots/1-overview.png)
+![小玉工具箱整体界面](docs/screenshots/1-overview.png)
 
-Settings → Plugins:
+设置 → 插件页：
 
-![Settings → Plugins](docs/screenshots/2-settings-plugins.png)
-
----
-
-## Included Mods & Features
-
-All mods are bundled in a single package and can be toggled independently at runtime (changes take effect within ~0.5s without restarting the game):
-
-### 1. Live Data Collector `kogyoku.petbridge`
-
-Syncs live in-game data to KogyokuBox for browsing and loadout analysis:
-
-- **Kibos**: Full Kibo list, 6-stat IVs, traits, talents, work skills, and cabin/storage locations
-- **Characters**: Owned character IDs, levels, star ranks, and ascension stages (for **My Characters**)
-- **Homestead & Items**: Bag items, seed storage, homestead buildings, dry/fertile field counts, and item details
-- **Equipment & Fruit Trees**: Gear instances (quality, level, stars, wearer) and planted fruit tree stars, maturity timers, water levels, and DNA fruit drops
-
-> Collection is frame-budgeted to avoid stuttering and runs only when requested. Both CN and JP clients are automatically supported.
-
-### 2. Long-Range Special Kibo Radar `kibo.hudrange`
-
-Keeps the default view distance untouched during idle play and uses pulse scans to detect special Kibos (Shiny / Variant / Star-Colored) across the map, showing the nearest target's type, direction, and distance:
-
-- **Auto & Hotkeys**:
-  - Auto-scans for **3 seconds** upon entering the open world
-  - Press **`V`** for a **5-second** pulse scan (automatically restores default distance afterward)
-  - Press **`F9`** to toggle persistent radar display (auto-restores when disabled or leaving the world)
-- **Settings** (adjustable directly inside KogyokuBox):
-  - `range_m`: Detection range in meters (default `5000`)
-  - `pulse_sec`: Pulse duration when pressing `V` (default `5`)
-  - `always_on`: Start with persistent display enabled (default `false`)
-
-### 3. Entity Load Range Expansion `kibo.aoi` (Optional, Off by Default)
-
-Works alongside the 5000m radar by loading distant Kibos and monsters earlier. The scale multiplier can be adjusted live in KogyokuBox without restarting the game:
-
-- **Scale Range**: `1.0` – `10.0` (default `3.0`)
-- **Note**: Higher multipliers increase memory and CPU/GPU usage; default range is restored automatically when disabled or leaving the world.
+![设置 → 插件](docs/screenshots/2-settings-plugins.png)
 
 ---
 
-## Installation & Usage
+## 包含的模组与功能
 
-### Online One-Click Install (Recommended)
+插件包采用整包安装、按模组独立开关的设计，改完开关约半秒内热生效，无需重启游戏：
 
-1. Open **KogyokuBox** and go to **Settings → Plugins (Experimental)**.
-2. Click to download and install the plugin bundle.
-3. Select your *Azur Promilia* game installation folder.
-4. Turn on the plugin master switch, enable the mods you want, and launch the game into the open world.
+### 1. 数据采集 `kogyoku.petbridge`
 
-### Local ZIP Import (If GitHub Is Slow)
+将游戏内的实时数据同步给小玉工具箱，方便查看与配装分析：
 
-1. Download `KogyokuPetPlugin-xxx-windows-amd64.zip` from [Releases](https://github.com/kato-megumi-0923/KogyokuBox-Plugin/releases/latest) (do not extract it).
-2. In KogyokuBox under **Settings → Plugins (Experimental)**, choose **Local Import** and select the `.zip` file to install or upgrade.
+- **奇波**：全部奇波列表、六维资质、词条、天赋、工种与小屋 / 仓库存放位置
+- **角色**：已拥有角色的 ID、等级、星级与阶数（供「我的角色」页使用）
+- **家园与道具**：背包物品、种子仓、家园建筑、旱田 / 良田块数与道具详情
+- **装备与果树**：装备实例详情（品质、等级、星级、装备者）以及已种植果树的星级、成熟时间、水量与掉落明细
+
+> 采集过程采用分帧限流机制，只在小玉主动请求刷新时运行，不会造成游戏卡顿；同时支持国服与日服数据自动适配。
+
+### 2. 特殊奇波超视距雷达 `kibo.hudrange`
+
+平时不修改游戏视距数值，按需脉冲扫描全图特殊奇波（星彩 / 闪光 / 异色 / 闪光星彩 / 闪光异色），并提示最近目标的类型、方位和距离：
+
+- **自动与快捷键**：
+  - 进入大世界时自动扫描 **3 秒**
+  - 按 **`V`** 键单次扫描 **5 秒**，结束后自动恢复原视距
+  - 按 **`F9`** 键切换常驻显示（停用或离开大世界时自动还原）
+- **常用配置**（可在小玉设置中直接调整）：
+  - `range_m`：探测范围，默认 `5000` 米
+  - `pulse_sec`：按 `V` 扫描持续时间，默认 `5` 秒
+  - `always_on`：是否默认常驻，默认 `false`
+
+### 3. 实体加载范围扩大 `kibo.aoi`（可选，默认关闭）
+
+配合 5000 米超视距雷达使用，将远处的奇波与怪物提前加载出来，可在小玉插件设置中实时调整倍率，无需重启游戏：
+
+- **倍率范围**：`1.0` ～ `10.0`（默认 `3.0`）
+- **提示**：倍率越高对内存与帧率开销越大，建议按设备性能酌情开启；停用或离开世界后会自动恢复默认加载范围。
 
 ---
 
-## FAQ
+## 安装与使用
+
+### 在线一键安装（推荐）
+
+1. 打开 **小玉工具箱**，点击右上角齿轮进入 **设置 → 插件（实验性）**。
+2. 点击下载并安装插件，等待校验完成。
+3. 选择你的《蓝色星原：旅谣》游戏安装目录。
+4. 打开插件总开关，按需启用或关闭单个模组，然后启动游戏进入大世界即可。
+
+### 本地导入安装（适合国内网络较慢时）
+
+1. 从本仓库 [Releases](https://github.com/kato-megumi-0923/KogyokuBox-Plugin/releases/latest) 页面下载 `KogyokuPetPlugin-xxx-windows-amd64.zip` 压缩包（无需手动解压）。
+2. 在小玉工具箱 **设置 → 插件（实验性）** 中选择 **本地导入** 并选中该 `.zip` 文件，即可完成安装或覆盖升级。
+
+---
+
+## 常见问题
 
 <details>
-<summary>1. Does it support the JP client? Do I need to rename xinput1_4.dll manually?</summary>
+<summary>1. 支持日服吗？需要自己把 xinput1_4.dll 改名吗？</summary>
 
-- **Yes, JP is fully supported**, and **no manual DLL renaming is needed**.
-- Once you select your JP client directory in KogyokuBox, it automatically installs the appropriate loader (`xinput1_3.dll` for JP, `xinput1_4.dll` for CN).
+- **完全支持**，且**不需要手动改名或复制 DLL**。
+- 在小玉中选择日服游戏目录后，工具箱会自动识别并写入日服对应的加载文件（`xinput1_3.dll`），国服则自动使用 `xinput1_4.dll`。
 
 </details>
 
 <details>
-<summary>2. What if I restart KogyokuBox while the game is already running?</summary>
+<summary>2. 游戏开着的时候重启了小玉，或者进图前没开小玉怎么办？</summary>
 
-- As long as the plugin is installed and enabled, you can open or restart KogyokuBox anytime and re-enable the switch in **Settings → Plugins (Experimental)** to reconnect without restarting the game.
+- 只要插件已安装并开启，游戏中途打开或重启小玉工具箱，进入 **设置 → 插件（实验性）** 打开开关即可重新接上，不需要重启游戏。
 
 </details>
 
 <details>
-<summary>3. How do I uninstall cleanly without leaving files in the game folder?</summary>
+<summary>3. 怎么彻底卸载？会弄乱游戏目录吗？</summary>
 
-- Click Uninstall in KogyokuBox under **Settings → Plugins (Experimental)**. KogyokuBox automatically removes the injected loader files and restores your game folder based on its install record.
+- 在小玉工具箱 **设置 → 插件（实验性）** 中点击卸载即可。工具箱会根据安装记录自动清理并还原游戏目录中的引导文件，不会破坏原有客户端。
 
 </details>
 
 ---
 
-## Credits & License
+## 来源与许可声明
 
-- **Data Collector**: Original implementation evolved from [home.inventory](https://github.com/kato-megumi-0923/AzurLua-Mods).
-- **Long-Range Radar**: Behavior modeled after the community `kibo.hudrange` mod, cleanly re-implemented in this repository.
-- **Third-Party Runtime**: `AzurLuaHost.dll` and `xinput1_4.dll` are from [AzurLua](https://github.com/horizon8964/AzurLua) (MIT License, Copyright (c) 2026 horizon8964). See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the full notice.
+- **数据采集模块**：作者自研，演化自 [home.inventory](https://github.com/kato-megumi-0923/AzurLua-Mods)。
+- **超视距雷达模块**：行为参照社区流传的 `kibo.hudrange`，代码为本仓库独立实现。
+- **第三方运行时**：`AzurLuaHost.dll` 与 `xinput1_4.dll` 来自 [AzurLua](https://github.com/horizon8964/AzurLua) 框架（MIT License, Copyright (c) 2026 horizon8964），完整许可声明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
