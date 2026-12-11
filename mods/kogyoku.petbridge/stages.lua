@@ -251,8 +251,12 @@ local box_used = c.box_used
 local pets = c.pets
 local species_map = c.species_map
 
-local limit = math.min(total, c.idx + 59)
+local clock_fn = type(os) == "table" and os.clock or nil
+local batch_start = clock_fn and clock_fn() or 0
+local limit = math.min(total, c.idx + 19)
+local processed_until = c.idx - 1
 for ri_idx = c.idx, limit do
+  processed_until = ri_idx
   local p = raw_pets[ri_idx]
       if type(p) == "table" then
         local guid = tostring(p.guid or "")
@@ -477,8 +481,11 @@ for ri_idx = c.idx, limit do
           if box_idx > 0 then sp.box_set[box_idx] = true end
         end
       end
+  if clock_fn and (clock_fn() - batch_start) >= 0.025 then
+    break
+  end
 end
-c.idx = limit + 1
+c.idx = processed_until + 1
 return (c.idx > total) and "done" or "more"
 ]=],
   finish = [=[

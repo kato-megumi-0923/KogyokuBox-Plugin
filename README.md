@@ -46,7 +46,7 @@ runtime/
 - 装备：全部装备实例（`accessories`，逐件的 guid / 装备 id / 品质 / 等级 / 星级 / 装备者，schema 4）
 - 果树：已种植果树的星级、成熟时间、水量与 DNA 果实掉落明细（`trees`，schema 3）
 
-采集分帧执行（奇波每帧 60 只，道具与详情每帧 40 个），不卡帧。切换角色或场景会取消本次请求并回传错误。采集逻辑演化自作者自己的 [home.inventory](https://github.com/kato-megumi-0923/AzurLua-Mods)。
+采集按每帧 25ms 时间预算分帧（奇波单批最多 19 只、道具 15 个、装备 25 件），不卡帧。切换角色或场景会取消本次请求并回传错误。采集逻辑演化自作者自己的 [home.inventory](https://github.com/kato-megumi-0923/AzurLua-Mods)。
 
 ### 特殊奇波超视距雷达 `kibo.hudrange`
 

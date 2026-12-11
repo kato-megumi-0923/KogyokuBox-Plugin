@@ -16,7 +16,7 @@ local ctx = {
   player_uid = "",
   player_lv = 0,
   home_lv = 0,
-  chunk = 40,
+  chunk = 15,
   accessories = {},       -- 装备位：guid / id / quality / level
   accessory_done = 0,
   accessory_list = nil,
@@ -310,8 +310,12 @@ local function pick(row, key)
   return nil
 end
 
+local clock_fn = type(os) == "table" and os.clock or nil
+local batch_start = clock_fn and clock_fn() or 0
 local last = math.min(ctx.done + ctx.chunk, #ctx.items)
+local done_until = ctx.done
 for i = ctx.done + 1, last do
+  done_until = i
   local rec = ctx.items[i]
   rec.name, rec.bag_type, rec.item_type, rec.rarity = "", 0, 0, 0
   local okRow, row = pcall(common.getTplById, common, rec.id)
@@ -333,14 +337,20 @@ for i = ctx.done + 1, last do
       sub_type = subType,
     }
   end
+  if clock_fn and (clock_fn() - batch_start) >= 0.025 then
+    break
+  end
 end
-ctx.done = last
-if last < #ctx.items then return "more" end
+ctx.done = done_until
+if done_until < #ctx.items then return "more" end
 
--- 装备位：每次最多读 60 件，和道具分帧共享同一批 stage。
+-- 装备位：每次最多读 25 件，且受本帧时间预算约束，避免触发宿主 100ms 超时。
 if ctx.accessory_list ~= nil then
   local read = 0
-  while ctx.accessory_done < ctx.accessory_list.Count and read < 60 do
+  while ctx.accessory_done < ctx.accessory_list.Count and read < 25 do
+    if clock_fn and (clock_fn() - batch_start) >= 0.025 then
+      break
+    end
     local guid = ctx.accessory_list[ctx.accessory_done]
     ctx.accessory_done = ctx.accessory_done + 1
     read = read + 1
