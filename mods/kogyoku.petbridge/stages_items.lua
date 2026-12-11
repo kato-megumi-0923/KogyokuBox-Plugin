@@ -20,6 +20,7 @@ local ctx = {
   accessories = {},       -- 装备位：guid / id / quality / level
   accessory_done = 0,
   accessory_list = nil,
+  heroes = {},            -- 已拥有角色：id / level / star / rank
 }
 package.loaded["__kogyoku_items_ctx"] = ctx
 
@@ -370,6 +371,75 @@ if ctx.accessory_list ~= nil then
   end
   if ctx.accessory_done < ctx.accessory_list.Count then return "more" end
 end
+
+-- 角色列表：从 L_HeroStore 采集已拥有角色及其等级/星级/阶数（通常二十余名，单帧耗时极短）。
+if type(L_HeroStore) == "table" and not ctx.heroes_done then
+  ctx.heroes_done = true
+  local seen = {}
+  local function record_hero(h)
+    if h == nil then return end
+    local cid = 0
+    for _, k in ipairs({ "configId", "heroId", "id" }) do
+      local ok, v = pcall(function() return h[k] end)
+      if ok and type(v) == "number" and v > 0 then cid = math.floor(v); break end
+    end
+    if cid <= 0 then return end
+    local lv, star, rank = 0, 0, 0
+    local okL, vL = pcall(function() return h.lv or h.level end)
+    if okL and type(vL) == "number" then lv = math.floor(vL) end
+    local okS, vS = pcall(function() return h.heroStar or h.star end)
+    if okS and type(vS) == "number" then star = math.floor(vS) end
+    local okR, vR = pcall(function() return h.heroRank or h.rank end)
+    if okR and type(vR) == "number" then rank = math.floor(vR) end
+    local id = tostring(cid)
+    local prev = seen[id]
+    if prev then
+      if lv > prev.level then
+        prev.level, prev.star, prev.rank = lv, star, rank
+      end
+      return
+    end
+    local rec = { id = id, level = lv, star = star, rank = rank }
+    seen[id] = rec
+    ctx.heroes[#ctx.heroes + 1] = rec
+  end
+
+  local function read_hero_map(src)
+    if src == nil then return false end
+    if type(src) == "table" then
+      local any = false
+      for _, v in pairs(src) do
+        record_hero(v)
+        any = true
+      end
+      return any
+    end
+    local okE, e = pcall(function() return src:GetEnumerator() end)
+    if okE and e ~= nil then
+      local any = false
+      while e:MoveNext() do
+        record_hero(e.Current.Value)
+        any = true
+      end
+      pcall(function() e:Dispose() end)
+      return any
+    end
+    return false
+  end
+
+  local okAll, all = pcall(function() return L_HeroStore:getAllHero() end)
+  if not (okAll and read_hero_map(all)) then
+    local okCs, cs = pcall(function() return L_HeroStore:getCsHeroStore() end)
+    if okCs and cs ~= nil then
+      local okDic, dic = pcall(function() return cs.heroDic end)
+      if not (okDic and read_hero_map(dic)) then
+        local okDic2, dic2 = pcall(function() return cs:get_heroDic() end)
+        if okDic2 then read_hero_map(dic2) end
+      end
+    end
+  end
+  table.sort(ctx.heroes, function(a, b) return a.id < b.id end)
+end
 return "done"
 ]=],
 
@@ -611,6 +681,16 @@ for i = 1, #accs do
   out[#out + 1] = string.format(
     '    {"guid": %d, "id": %d, "quality": %d, "level": %d, "grade": %d, "rarity": %d, "locked": %d, "equip_hero": %s}%s',
     a.guid, a.id or 0, a.quality or 0, a.level or 0, a.grade or 0, a.rarity or 0, a.locked or 0, json_str(a.equip_hero or "0"), comma)
+end
+out[#out + 1] = "  ],"
+out[#out + 1] = '  "heroes": ['
+local heroes = ctx.heroes or {}
+for i = 1, #heroes do
+  local h = heroes[i]
+  local comma = (i < #heroes) and "," or ""
+  out[#out + 1] = string.format(
+    '    {"id": %s, "level": %d, "star": %d, "rank": %d}%s',
+    json_str(h.id), h.level or 0, h.star or 0, h.rank or 0, comma)
 end
 out[#out + 1] = "  ],"
 out[#out + 1] = '  "item_details": ' .. json_val(ctx.details or {})
