@@ -126,3 +126,30 @@ func TestInstallGameSideRejectsMissingInputs(t *testing.T) {
 		t.Fatal("expected error for missing runtime host")
 	}
 }
+
+func TestInstallAndRemoveGameSideJPUsesXInput13(t *testing.T) {
+	_, runtimeDir := setupGameFixture(t)
+	gameDir := t.TempDir()
+	gameExe := filepath.Join(gameDir, gameExecutableJP)
+	writeFile(t, gameExe, []byte("jp exe"))
+
+	res, err := installGameSide(gameExe, runtimeDir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(res.Proxy) != gameProxyJPName {
+		t.Fatalf("expected %s, got %s", gameProxyJPName, res.Proxy)
+	}
+	if _, err := os.Stat(filepath.Join(gameDir, gameProxyJPName)); err != nil {
+		t.Fatalf("missing %s: %v", gameProxyJPName, err)
+	}
+	if _, err := os.Stat(filepath.Join(gameDir, gameProxyName)); err == nil {
+		t.Fatalf("unexpected %s in JP game dir", gameProxyName)
+	}
+	if _, err := removeGameSide(gameExe, runtimeDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(gameDir, gameProxyJPName)); err == nil {
+		t.Fatalf("%s should be removed", gameProxyJPName)
+	}
+}

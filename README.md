@@ -3,7 +3,7 @@
 小玉工具箱（KogyokuBox）的游戏内插件包：一个采集桥 + 一套游戏侧运行时 + 若干可独立启停的模组。安装、更新和模组开关都由小玉「设置 → 插件」负责，用户不需要手动往游戏目录放文件。
 
 - 仓库：<https://github.com/kato-megumi-0923/KogyokuBox-Plugin>
-- 插件版本：`0.1.0`
+- 插件版本：`0.1.1`
 - 协议版本：`1`
 
 ## 截图
@@ -105,12 +105,12 @@ runtime/
 
 ## 安装与卸载
 
-由小玉负责，安装到 `%LOCALAPPDATA%\KogyokuBox\plugins\pets\<包 sha256>\`，目录名就是包哈希。游戏目录只写两个文件：`xinput1_4.dll` 和 `azurlua-bootstrap.ini`；卸载时按安装前记录还原。
+由小玉负责，安装到 `%LOCALAPPDATA%\KogyokuBox\plugins\pets\<包 sha256>\`，目录名就是包哈希。游戏目录只写两个文件：`xinput1_4.dll`（日服为 `xinput1_3.dll`）和 `azurlua-bootstrap.ini`；卸载时按安装前记录还原。
 
 ## 构建与发布
 
 ```powershell
-./build.ps1 -ReleaseURL https://github.com/kato-megumi-0923/KogyokuBox-Plugin/releases/download/v0.1.0/KogyokuPetPlugin-0.1.0-windows-amd64.zip
+./build.ps1 -ReleaseURL https://github.com/kato-megumi-0923/KogyokuBox-Plugin/releases/download/v0.1.1/KogyokuPetPlugin-0.1.1-windows-amd64.zip
 ```
 
 产物在 `build/`：ZIP 和 `release.json`（记录包 `url` 与 `sha256`）。
@@ -122,7 +122,7 @@ runtime/
 
 发布时把 ZIP 和 `release.json` 传到同一个 tag 的 Release。小玉通过 `releases/latest/download/release.json` 取清单（请求带时间戳绕 CDN 缓存），校验 SHA-256 后安装。
 
-插件版本固定为 `0.1.0`；同名版本覆盖发布时，小玉的插件状态行会显示 `0.1.0(<包哈希前 8 位>)` 以区分。
+当前插件版本为 `0.1.1`；若同版本覆盖发布，小玉的插件状态行会显示 `0.1.1(<包哈希前 8 位>)` 以区分。
 
 ## 模组开关与热加载
 

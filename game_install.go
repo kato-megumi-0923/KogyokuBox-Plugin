@@ -19,10 +19,19 @@ import (
 // 所以运行时文件全部留在小玉自己的目录里，游戏目录只多两个文件。
 const (
 	gameProxyName    = "xinput1_4.dll"
+	gameProxyJPName  = "xinput1_3.dll"
+	gameExecutableJP = "AzurPromiliaJP.exe"
 	gameBootstrap    = "azurlua-bootstrap.ini"
 	gameBackupSuffix = ".kogyoku-backup"
 	gameHostName     = "AzurLuaHost.dll"
 )
+
+func gameProxyNameForExe(gameExe string) string {
+	if strings.EqualFold(filepath.Base(strings.TrimSpace(gameExe)), gameExecutableJP) {
+		return gameProxyJPName
+	}
+	return gameProxyName
+}
 
 func writeJSON(w io.Writer, value any) error {
 	return json.NewEncoder(w).Encode(value)
@@ -153,7 +162,8 @@ func installGameSide(gameExe, runtimeDir, logDir string) (gameInstallResult, err
 	}
 
 	gameDir := filepath.Dir(exe)
-	proxyTarget := filepath.Join(gameDir, gameProxyName)
+	targetProxyName := gameProxyNameForExe(exe)
+	proxyTarget := filepath.Join(gameDir, targetProxyName)
 	own, err := fileDigest(proxySource)
 	if err != nil {
 		return result, err
@@ -164,7 +174,7 @@ func installGameSide(gameExe, runtimeDir, logDir string) (gameInstallResult, err
 			if err := backupOnce(proxyTarget); err != nil {
 				return result, fmt.Errorf("备份已有代理失败：%w", err)
 			}
-			result.Replaced = "已备份游戏目录原有的 " + gameProxyName
+			result.Replaced = "已备份游戏目录原有的 " + targetProxyName
 		}
 	}
 	if current, err := fileDigest(proxyTarget); err != nil || current != own {
@@ -231,7 +241,7 @@ func removeGameSide(gameExe, runtimeDir string) (gameInstallResult, error) {
 	}
 	gameDir := filepath.Dir(exe)
 	iniPath := filepath.Join(gameDir, gameBootstrap)
-	proxyPath := filepath.Join(gameDir, gameProxyName)
+	proxyPath := filepath.Join(gameDir, gameProxyNameForExe(exe))
 
 	// 只有确认这份 ini 是我们写的才动，避免误删别的加载器配置。
 	// 没有 ini 时视为我们放的代理（安装时总会写 ini），仍按哈希清理。

@@ -31,7 +31,8 @@ func findGameExecutable() (string, error) {
 	var process syscall.ProcessEntry32
 	process.Size = uint32(unsafe.Sizeof(process))
 	for err = syscall.Process32First(snapshot, &process); err == nil; err = syscall.Process32Next(snapshot, &process) {
-		if !strings.EqualFold(syscall.UTF16ToString(process.ExeFile[:]), "AzurPromilia.exe") {
+		name := syscall.UTF16ToString(process.ExeFile[:])
+		if !strings.EqualFold(name, "AzurPromilia.exe") && !strings.EqualFold(name, gameExecutableJP) {
 			continue
 		}
 		if path := processImagePath(process.ProcessID); path != "" {
