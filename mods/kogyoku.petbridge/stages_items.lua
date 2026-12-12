@@ -33,12 +33,15 @@ if C_AccessoryMgr ~= nil then
   if okList and list ~= nil then ctx.accessory_list = list end
 end
 
-local commonTpl = nil
+local commonTpl, taskTpl = nil, nil
 if type(L_GameTpl) == "table" then
   local ok, t = pcall(function() return L_GameTpl:getCommonItemTpl() end)
   if ok then commonTpl = t end
+  local okTask, tt = pcall(function() return L_GameTpl:getTaskItemTpl() end)
+  if okTask and tt ~= nil then taskTpl = tt end
 end
 ctx.common = commonTpl
+ctx.task_tpl = taskTpl
 
 local function add_item(id, count, source)
   id = tonumber(id) or 0
@@ -88,6 +91,41 @@ if C_BagMgr ~= nil then
     end
   end
 end
+
+-- 1.5 任务道具背包（C_BagMgr:GetTaskPropDataList）
+local function add_task_item(id, count)
+  id = tonumber(id) or 0
+  count = tonumber(count) or 0
+  if id <= 0 or count <= 0 then return end
+  if ctx.by_id[id] then
+    ctx.by_id[id].is_task = true
+    return
+  end
+  add_item(id, count, "bag")
+  if ctx.by_id[id] then
+    ctx.by_id[id].is_task = true
+  end
+end
+
+if C_BagMgr ~= nil then
+  local okTask, taskList = pcall(function() return C_BagMgr:GetTaskPropDataList() end)
+  if okTask and taskList ~= nil then
+    local okCnt, cnt = pcall(function() return taskList.Count end)
+    if okCnt and type(cnt) == "number" then
+      for i = 0, cnt - 1 do
+        local it = taskList[i]
+        if it ~= nil then
+          local okId, tid = pcall(function() return it.itemId end)
+          local okNum, tnum = pcall(function() return it.itemNum end)
+          if okId and okNum then
+            add_task_item(tid, tnum)
+          end
+        end
+      end
+    end
+  end
+end
+
 table.sort(ctx.items, function(a, b) return a.id < b.id end)
 
 -- 2. 耕作小屋种子仓库与田块数量（HomeStore.GetBuildDatas）
@@ -473,6 +511,7 @@ return "ready"
 local ctx = package.loaded["__kogyoku_items_ctx"]
 if type(ctx) ~= "table" then return "采集上下文丢失" end
 local common = ctx.common
+local task_tpl = ctx.task_tpl
 ctx.done = ctx.done or 0
 ctx.details = ctx.details or {}
 
@@ -498,7 +537,10 @@ for i = ctx.done + 1, last do
   done_until = i
   local rec = ctx.items[i]
   rec.name, rec.bag_type, rec.item_type, rec.rarity = "", 0, 0, 0
-  local okRow, row = pcall(common.getTplById, common, rec.id)
+  local okRow, row = false, nil
+  if common ~= nil and not rec.is_task then
+    okRow, row = pcall(common.getTplById, common, rec.id)
+  end
   if okRow and row ~= nil then
     local okName, name = pcall(function() return common:getName(row) end)
     if okName and type(name) == "string" then rec.name = name end
@@ -516,6 +558,44 @@ for i = ctx.done + 1, last do
       icon = lang_text(pick(row, "icon")),
       sub_type = subType,
     }
+  elseif task_tpl ~= nil then
+    local okTRow, trow = pcall(task_tpl.getTplById, task_tpl, rec.id)
+    if okTRow and trow ~= nil then
+      local okName, name = pcall(function() return task_tpl:getName(trow) end)
+      if okName and type(name) == "string" and name ~= "" then
+        rec.name = name
+      else
+        local okN2, n2 = pcall(function() return task_tpl:_getName(trow) end)
+        rec.name = (okN2 and type(n2) == "string" and n2 ~= "") and n2 or lang_text(pick(trow, "name"))
+      end
+      local okBag, bagType = pcall(function() return task_tpl:getBagType(trow) end)
+      if okBag and type(bagType) == "number" and bagType > 0 then
+        rec.bag_type = bagType
+      else
+        local okB2, b2 = pcall(function() return task_tpl:_getBagtype(trow) end)
+        rec.bag_type = (okB2 and type(b2) == "number" and b2 > 0) and b2 or (tonumber(pick(trow, "bagType")) or 5)
+      end
+      local okRarity, rarity = pcall(function() return task_tpl:getRarity(trow) end)
+      if okRarity and type(rarity) == "number" then
+        rec.rarity = rarity
+      else
+        local okR2, r2 = pcall(function() return task_tpl:_getRarity(trow) end)
+        rec.rarity = (okR2 and type(r2) == "number") and r2 or (tonumber(pick(trow, "rarity")) or 0)
+      end
+      local okDesc, desc = pcall(function() return task_tpl:_getDesc(trow) end)
+      local okSDesc, sdesc = pcall(function() return task_tpl:_getSpecialdesc(trow) end)
+      local okIcon, icon = pcall(function() return task_tpl:_getIcon(trow) end)
+      ctx.details[tostring(rec.id)] = {
+        name = rec.name,
+        desc = (okDesc and type(desc) == "string") and desc or lang_text(pick(trow, "desc")),
+        special_desc = (okSDesc and type(sdesc) == "string") and sdesc or lang_text(pick(trow, "specialDesc")),
+        icon = (okIcon and type(icon) == "string") and icon or lang_text(pick(trow, "icon")),
+        sub_type = 0,
+      }
+    end
+  end
+  if rec.is_task and rec.bag_type == 0 then
+    rec.bag_type = 5
   end
   if clock_fn and (clock_fn() - batch_start) >= 0.025 then
     break
