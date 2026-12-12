@@ -16,6 +16,9 @@ local ctx = {
   player_uid = "",
   player_lv = 0,
   home_lv = 0,
+  stamina = nil,
+  weekly = nil,
+  droplet_expire_at = 0,
   chunk = 15,
   accessories = {},       -- 装备位：guid / id / quality / level
   accessory_done = 0,
@@ -68,7 +71,18 @@ if C_BagMgr ~= nil then
           local okNum2, value2 = pcall(function() return C_BagMgr:getItemNum(id) end)
           if okNum2 and type(value2) == "number" then num = value2 end
         end
-        if num > 0 then add_item(id, num, "bag") end
+        if num > 0 then
+          add_item(id, num, "bag")
+          if (id == 100010 or id == 100011 or id == 100012) and kv.Value ~= nil then
+            local okDT, dt = pcall(function() return kv.Value.deadTime end)
+            if okDT and type(dt) == "number" and dt > 0 then
+              dt = math.floor(dt)
+              if ctx.droplet_expire_at == 0 or dt < ctx.droplet_expire_at then
+                ctx.droplet_expire_at = dt
+              end
+            end
+          end
+        end
       end
       pcall(function() e:Dispose() end)
     end
@@ -285,6 +299,171 @@ if type(L_PlayerStore) == "table" then
   if okB and type(base) == "table" and type(base.home_lv) == "number" then
     ctx.home_lv = math.floor(base.home_lv)
   end
+  local okSt, stamVal = pcall(function() return L_PlayerStore:getCurrencyNum(3) end)
+  if okSt and type(stamVal) == "number" then
+    local stamMax = 300
+    if type(L_GameTpl) == "table" and ctx.player_lv > 0 then
+      local okPT, pt = pcall(function() return L_GameTpl:getPlayerLevelTpl() end)
+      if okPT and pt ~= nil then
+        local okTpl, row = pcall(function() return pt:getTplById(ctx.player_lv) end)
+        if okTpl and row ~= nil then
+          local okM, mv = pcall(function() return row.stamina end)
+          if okM and type(mv) == "number" and mv > 0 then stamMax = math.floor(mv) end
+        end
+      end
+    end
+    local elapsed, interval = 0, 360
+    if type(L_PlayerStore.staminaTimer) == "table" then
+      local c = L_PlayerStore.staminaTimer.consume
+      if type(c) == "number" and c >= 0 then elapsed = c end
+      local d = L_PlayerStore.staminaTimer.duration
+      if type(d) == "number" and d > 0 then interval = math.floor(d) end
+    end
+    local collectedAt = (type(os) == "table" and type(os.time) == "function") and os.time() or 0
+    ctx.stamina = {
+      current = math.floor(stamVal),
+      max = stamMax,
+      recover_elapsed = elapsed,
+      recover_interval = interval,
+      collected_at = collectedAt,
+      droplet_expire_at = ctx.droplet_expire_at or 0,
+    }
+  end
+
+  -- 4.1 周常与周期进度（周本、出售硬币上限、危机讨伐钥石、轮换深渊周期）
+  local function cur_num(cid)
+    local ok, v = pcall(function() return L_PlayerStore:getCurrencyNum(cid) end)
+    if ok and type(v) == "number" and v >= 0 then return math.floor(v) end
+    return 0
+  end
+  local function parse_ymdhms(s)
+    if type(s) ~= "string" then return 0 end
+    local y, m, d, hh, mm, ss = s:match("^(%d%d%d%d)(%d%d)(%d%d)%-(%d%d)(%d%d)(%d%d)$")
+    if not y then return 0 end
+    if type(os) ~= "table" or type(os.time) ~= "function" then return 0 end
+    local ok, ts = pcall(os.time, {
+      year = tonumber(y), month = tonumber(m), day = tonumber(d),
+      hour = tonumber(hh), min = tonumber(mm), sec = tonumber(ss),
+    })
+    if ok and type(ts) == "number" then return math.floor(ts) end
+    return 0
+  end
+
+  local nowTs = (type(os) == "table" and type(os.time) == "function") and os.time() or 0
+  local sellIncome, sellLimit, sellValid = 0, 10000000, false
+  if type(L_HomeStore) == "table" then
+    pcall(function()
+      local csHome = L_HomeStore:getCsHomeStore()
+      local ex = csHome and csHome.ExchangeModule
+      if ex ~= nil then
+        local lim = ex.weekLimitIncome
+        if type(lim) == "number" and lim > 0 then sellLimit = math.floor(lim) end
+        local box = ex.ExchangeBoxData
+        if box ~= nil then
+          if type(box.weekIncome) == "number" and box.weekIncome >= 0 then
+            sellIncome = math.floor(box.weekIncome)
+          end
+          if type(box.IsValid) == "boolean" then
+            sellValid = box.IsValid
+          end
+        end
+      end
+    end)
+  end
+
+  local abyssStart, abyssEnd, abyssStar, abyssStarMax = 0, 0, 0, 21
+  pcall(function()
+    local sm = CS.Lens.Gameplay.UI.StoreManager.Instance
+    if sm ~= nil then
+      local BF = CS.System.Reflection.BindingFlags
+      local f = sm:GetType():GetField("m_typeDict", BF.Public | BF.NonPublic | BF.Instance)
+      local dict = f and f:GetValue(sm)
+      local ab = nil
+      if dict ~= nil then
+        local e = dict:GetEnumerator()
+        local fallback = nil
+        while e:MoveNext() do
+          local key = tostring(e.Current.Key)
+          if key == "Azur.Gameplay.UI.AbbysStore" then
+            ab = e.Current.Value
+            break
+          elseif fallback == nil and key:find("AbbysStore", 1, true) then
+            fallback = e.Current.Value
+          end
+        end
+        if ab == nil then ab = fallback end
+        pcall(function() e:Dispose() end)
+      end
+      if ab ~= nil then
+        local okCfg, cfg = pcall(function() return ab:GetRotateModeTimeCfg() end)
+        if okCfg and cfg ~= nil then
+          local st = parse_ymdhms(cfg.startTime)
+          local et = parse_ymdhms(cfg.endTime)
+          if st > 0 then abyssStart = st end
+          if et > 0 then abyssEnd = et end
+        end
+        local okAll, curStar = pcall(function() return ab:OnGetCurrentModeLevelAllStarNum(3) end)
+        if okAll and type(curStar) == "number" and curStar >= 0 then
+          abyssStar = math.floor(curStar)
+        end
+        local okAvail, maxStar = pcall(function() return ab:OnGetModeAvailableStarNum(3) end)
+        if okAvail and type(maxStar) == "number" and maxStar > 0 then
+          abyssStarMax = math.floor(maxStar)
+        end
+      end
+    end
+  end)
+
+  local function catalog_obtain_count(pid)
+    if type(L_CatalogStore) ~= "table" then return -1 end
+    local ok, c = pcall(function() return L_CatalogStore:getPetCatalogByPetId(pid) end)
+    if ok and type(c) == "table" and type(c.obtainCount) == "number" then
+      return math.floor(c.obtainCount)
+    end
+    return -1
+  end
+
+  local crisisKeyMax, crisisBrightKeyMax, weeklyBossMax = 10, 5, 3
+  if type(L_GameTpl) == "table" then
+    pcall(function()
+      local gt = L_GameTpl:getGameConstTpl()
+      if gt and type(gt.data) == "table" then
+        for _, row in pairs(gt.data) do
+          if type(row) == "table" then
+            if row.title == "DUNGEON_ADMISSION_FEE_LIMIT" and type(row.value) == "string" then
+              local _, lim = row.value:match("^(%d+)|(%d+)$")
+              if tonumber(lim) and tonumber(lim) > 0 then crisisKeyMax = math.floor(tonumber(lim)) end
+            elseif row.title == "SPECIAL_DUNGEON_ADMISSION_FEE_LIMIT" and type(row.value) == "string" then
+              local _, lim = row.value:match("^(%d+)|(%d+)$")
+              if tonumber(lim) and tonumber(lim) > 0 then crisisBrightKeyMax = math.floor(tonumber(lim)) end
+            elseif row.title == "Weeklychallengetimes" and tonumber(row.value) and tonumber(row.value) > 0 then
+              weeklyBossMax = math.floor(tonumber(row.value))
+            end
+          end
+        end
+      end
+    end)
+  end
+
+  ctx.weekly = {
+    home_sell_income = sellIncome,
+    home_sell_limit = sellLimit,
+    home_sell_valid = sellValid,
+    weekly_boss_remain = cur_num(104),
+    weekly_boss_max = weeklyBossMax,
+    resonance_crystal = cur_num(2001),
+    crisis_key = cur_num(411),
+    crisis_key_max = crisisKeyMax,
+    crisis_bright_key = cur_num(412),
+    crisis_bright_key_max = crisisBrightKeyMax,
+    abyss_start_at = abyssStart,
+    abyss_end_at = abyssEnd,
+    abyss_star = abyssStar,
+    abyss_star_max = abyssStarMax,
+    nebula_obtain_count = catalog_obtain_count(500220),
+    velvet_obtain_count = catalog_obtain_count(500313),
+    collected_at = nowTs,
+  }
 end
 
 return "ready"
@@ -630,6 +809,21 @@ out[#out + 1] = '  "player_uid": ' .. json_str(ctx.player_uid) .. ","
 out[#out + 1] = '  "player_name": ' .. json_str(ctx.player_name) .. ","
 out[#out + 1] = '  "player_lv": ' .. ctx.player_lv .. ","
 out[#out + 1] = '  "home_lv": ' .. ctx.home_lv .. ","
+if ctx.stamina ~= nil then
+  out[#out + 1] = string.format(
+    '  "stamina": {"current": %d, "max": %d, "recover_elapsed": %.3f, "recover_interval": %d, "collected_at": %d, "droplet_expire_at": %d},',
+    ctx.stamina.current, ctx.stamina.max, ctx.stamina.recover_elapsed, ctx.stamina.recover_interval, ctx.stamina.collected_at, ctx.stamina.droplet_expire_at or 0)
+end
+if ctx.weekly ~= nil then
+  out[#out + 1] = string.format(
+    '  "weekly": {"home_sell_income": %d, "home_sell_limit": %d, "home_sell_valid": %s, "weekly_boss_remain": %d, "weekly_boss_max": %d, "resonance_crystal": %d, "crisis_key": %d, "crisis_key_max": %d, "crisis_bright_key": %d, "crisis_bright_key_max": %d, "abyss_start_at": %d, "abyss_end_at": %d, "abyss_star": %d, "abyss_star_max": %d, "nebula_obtain_count": %d, "velvet_obtain_count": %d, "collected_at": %d},',
+    ctx.weekly.home_sell_income, ctx.weekly.home_sell_limit, ctx.weekly.home_sell_valid and "true" or "false",
+    ctx.weekly.weekly_boss_remain, ctx.weekly.weekly_boss_max, ctx.weekly.resonance_crystal,
+    ctx.weekly.crisis_key, ctx.weekly.crisis_key_max, ctx.weekly.crisis_bright_key, ctx.weekly.crisis_bright_key_max,
+    ctx.weekly.abyss_start_at, ctx.weekly.abyss_end_at, ctx.weekly.abyss_star, ctx.weekly.abyss_star_max,
+    ctx.weekly.nebula_obtain_count, ctx.weekly.velvet_obtain_count,
+    ctx.weekly.collected_at)
+end
 out[#out + 1] = '  "item_count": ' .. #ctx.items .. ","
 out[#out + 1] = '  "seed_warehouse_count": ' .. #seeds .. ","
 out[#out + 1] = '  "home_building_count": ' .. #ctx.buildings .. ","
