@@ -18,7 +18,8 @@ return function(run, session, take, publish)
 
     local id = take()
     if not id then return end
-    local accepted, err = collector.request(function(snapshot, failure)
+    local scope = (type(id) == "number" and id % 2 == 0) and "pets" or "full"
+    local accepted, err = collector.request(scope, function(snapshot, failure)
       active = false
       emit(id, snapshot, failure)
     end)

@@ -16,12 +16,14 @@ const protocolVersion = 1
 type request struct {
 	ProtocolVersion int    `json:"protocol_version"`
 	Command         string `json:"command"`
+	Scope           string `json:"scope,omitempty"`
 }
 
 type response struct {
 	ProtocolVersion int             `json:"protocol_version"`
 	PetsExport      json.RawMessage `json:"pets_export,omitempty"`
 	Inventory       json.RawMessage `json:"inventory,omitempty"`
+	Unchanged       bool            `json:"unchanged,omitempty"`
 	Error           string          `json:"error,omitempty"`
 	State           string          `json:"state,omitempty"`
 }
@@ -34,7 +36,7 @@ func main() {
 			os.Exit(code)
 		}
 	}
-	if err := serve(os.Stdin, os.Stdout, collectPets); err != nil {
+	if err := serveWithScope(os.Stdin, os.Stdout, collectPetsWithScope); err != nil {
 		os.Exit(1)
 	}
 }
@@ -76,8 +78,15 @@ func runFindGame() error {
 	return writeJSON(os.Stdout, map[string]any{"game": exe})
 }
 
-// The host starts a fresh process for each refresh. Only the response goes to stdout.
 func serve(in io.Reader, out io.Writer, collect func() (json.RawMessage, json.RawMessage, error)) error {
+	return serveWithScope(in, out, func(_ string) (json.RawMessage, json.RawMessage, bool, error) {
+		pets, inv, err := collect()
+		return pets, inv, false, err
+	})
+}
+
+// The host starts a fresh process for each refresh. Only the response goes to stdout.
+func serveWithScope(in io.Reader, out io.Writer, collect func(scope string) (json.RawMessage, json.RawMessage, bool, error)) error {
 	reply := response{ProtocolVersion: protocolVersion}
 	line := bufio.NewScanner(in)
 	line.Buffer(make([]byte, 1024), 16<<10)
@@ -90,12 +99,14 @@ func serve(in io.Reader, out io.Writer, collect func() (json.RawMessage, json.Ra
 	case req.Command != "read_pets":
 		reply.Error = "不支持该插件命令"
 	default:
-		pets, inventory, err := collect()
+		pets, inventory, unchanged, err := collect(req.Scope)
 		if err != nil {
 			reply.Error = err.Error()
 			if errors.Is(err, errRuntimeNotReady) {
 				reply.State = "waiting_runtime"
 			}
+		} else if unchanged {
+			reply.Unchanged = true
 		} else {
 			reply.PetsExport = pets
 			reply.Inventory = inventory
@@ -105,12 +116,17 @@ func serve(in io.Reader, out io.Writer, collect func() (json.RawMessage, json.Ra
 }
 
 func collectPets() (json.RawMessage, json.RawMessage, error) {
+	pets, inv, _, err := collectPetsWithScope("")
+	return pets, inv, err
+}
+
+func collectPetsWithScope(scope string) (json.RawMessage, json.RawMessage, bool, error) {
 	running, err := gameRunning()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	if !running {
-		return nil, nil, fmt.Errorf("%w：未检测到运行中的《蓝色星原：旅谣》", errRuntimeNotReady)
+		return nil, nil, false, fmt.Errorf("%w：未检测到运行中的《蓝色星原：旅谣》", errRuntimeNotReady)
 	}
-	return readRuntimePets()
+	return readRuntimePetsWithScope(scope)
 }

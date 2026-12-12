@@ -197,16 +197,119 @@ if type(L_PetStore) == "table" then
     box_used[bi] = 0
   end
 
-  local raw_pets = {}
+  local all_raw = {}
   local okAll, petList = pcall(function() return L_PetStore:getPetList() end)
   if not okAll or type(petList) ~= "table" then
     return "读取奇波列表失败：" .. tostring(petList)
   end
   for _, p in pairs(petList) do
-    if type(p) == "table" then raw_pets[#raw_pets + 1] = p end
+    if type(p) == "table" then all_raw[#all_raw + 1] = p end
+  end
+
+  local scope = package.loaded["__kogyoku_collect_scope"]
+  local owner = tostring(package.loaded["__kogyoku_collect_owner"] or "")
+  local box_name_parts = {}
+  for bi = 1, box_count do
+    box_name_parts[bi] = tostring(box_names[bi] or "")
+  end
+  local header_fp = tostring(egg_count) .. "|" .. tostring(box_count) .. "|" .. tostring(home_stationed_count) .. "|" .. tostring(#home_hub_guids) .. "|" .. table.concat(box_name_parts, ",")
+  local function pet_fp(p)
+    local guid = tostring(p.guid or "")
+    local bi = pet_to_build[guid]
+    local ri = pet_to_ranch[guid]
+    return table.concat({
+      guid,
+      tostring(p.petId or p.id or 0),
+      tostring(p.pet_name or ""),
+      tostring(p.lv or p.base_lv or 0),
+      tostring(p.rank or 0),
+      tostring(p.grade or 0),
+      tostring(p.box_id or 0),
+      tostring(p.is_lock == true),
+      tostring(p.favor_lv or 0),
+      tostring(p.hero_id or 0),
+      tostring(p.roulette_pos or 0),
+      tostring(p.mutation_times or 0),
+      tostring(p.special or 0),
+      tostring(p.color or 0),
+      tostring(p.feature or 0),
+      tostring(p.petTalentId or 0),
+      tostring(p.work_status or 0),
+      tostring(p.work_pause == true),
+      tostring(p.capacity_id or 0),
+      tostring(p.show_build_guid or 0),
+      tostring(bi and bi.build_guid or 0),
+      tostring(ri and ri.block_id or 0),
+      tostring(ri and ri.role or ""),
+      tostring(ri and ri.slot or 0),
+      tostring(home_hub_set[guid] == true),
+    }, "|")
+  end
+
+  local fps = {}
+  for i = 1, #all_raw do
+    local p = all_raw[i]
+    local g = tostring(p.guid or "")
+    if g ~= "" then fps[g] = pet_fp(p) end
+  end
+
+  local raw_pets = all_raw
+  local reused_pets = {}
+  local species_map = {}
+  local cache = package.loaded["__kogyoku_pet_cache"]
+  if scope == "pets" and type(cache) == "table" and owner ~= "" and cache.owner == owner and type(cache.fps) == "table" and type(cache.pets_by_guid) == "table" then
+    local same_all = (cache.header_fp == header_fp and cache.total == #all_raw)
+    if same_all then
+      for g, fp in pairs(fps) do
+        if cache.fps[g] ~= fp or not cache.pets_by_guid[g] then
+          same_all = false
+          break
+        end
+      end
+    end
+    if same_all then
+      return "unchanged"
+    end
+    raw_pets = {}
+    for i = 1, #all_raw do
+      local p = all_raw[i]
+      local g = tostring(p.guid or "")
+      local cached_pet = (g ~= "" and cache.fps[g] == fps[g]) and cache.pets_by_guid[g] or nil
+      if cached_pet then
+        local bidx = tonumber(cached_pet.box_index) or 0
+        if bidx > 0 then
+          box_used[bidx] = (box_used[bidx] or 0) + 1
+          if box_names[bidx] then cached_pet.box_name = box_names[bidx] end
+        end
+        if cached_pet.in_home_hub and not home_hub_set[g] then
+          home_hub_set[g] = true
+          home_hub_guids[#home_hub_guids + 1] = g
+        end
+        reused_pets[#reused_pets + 1] = cached_pet
+        local pid = tonumber(cached_pet.pet_id) or 0
+        if pid > 0 then
+          local sp = species_map[pid]
+          if not sp then
+            sp = { pet_id = pid, name = cached_pet.name or "", count = 0, flash_count = 0, color_count = 0, special_count = 0, box_set = {} }
+            species_map[pid] = sp
+          end
+          sp.count = sp.count + 1
+          if cached_pet.is_flash then sp.flash_count = sp.flash_count + 1 end
+          if cached_pet.is_color then sp.color_count = sp.color_count + 1 end
+          if cached_pet.is_special then sp.special_count = sp.special_count + 1 end
+          if bidx > 0 then sp.box_set[bidx] = true end
+        end
+      else
+        raw_pets[#raw_pets + 1] = p
+      end
+    end
   end
 
   package.loaded["__kogyoku_pet_plugin_ctx"] = {
+    owner = owner,
+    header_fp = header_fp,
+    total_all = #all_raw,
+    fps = fps,
     build_info = build_info,
     pet_to_build = pet_to_build,
     used_build_ids = used_build_ids,
@@ -227,8 +330,8 @@ if type(L_PetStore) == "table" then
     egg_count = egg_count,
     raw_pets = raw_pets,
     idx = 1,
-    pets = {},
-    species_map = {}
+    pets = reused_pets,
+    species_map = species_map
   }
   return "ready"
 end
@@ -253,7 +356,7 @@ local species_map = c.species_map
 
 local clock_fn = type(os) == "table" and os.clock or nil
 local batch_start = clock_fn and clock_fn() or 0
-local limit = math.min(total, c.idx + 19)
+local limit = math.min(total, c.idx + 11)
 local processed_until = c.idx - 1
 for ri_idx = c.idx, limit do
   processed_until = ri_idx
@@ -481,7 +584,7 @@ for ri_idx = c.idx, limit do
           if box_idx > 0 then sp.box_set[box_idx] = true end
         end
       end
-  if clock_fn and (clock_fn() - batch_start) >= 0.025 then
+  if clock_fn and (clock_fn() - batch_start) >= 0.004 then
     break
   end
 end
@@ -1216,6 +1319,23 @@ for i = 1, #pets do
 end
 out[#out + 1] = "  ]"
 out[#out + 1] = "}"
+
+if type(L_PetStore) == "table" and type(c.fps) == "table" and tostring(c.owner or "") ~= "" then
+  local by_guid = {}
+  for i = 1, #pets do
+    local p = pets[i]
+    if type(p) == "table" and tostring(p.guid or "") ~= "" then
+      by_guid[tostring(p.guid)] = p
+    end
+  end
+  package.loaded["__kogyoku_pet_cache"] = {
+    owner = c.owner,
+    header_fp = c.header_fp,
+    total = c.total_all or #pets,
+    fps = c.fps,
+    pets_by_guid = by_guid,
+  }
+end
 
 return table.concat(out, "\n") .. "\n"
 ]=],

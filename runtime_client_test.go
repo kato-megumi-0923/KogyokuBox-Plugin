@@ -41,3 +41,36 @@ func TestRuntimeSnapshot(t *testing.T) {
 		t.Fatal("accepted invalid local session token")
 	}
 }
+
+func TestRuntimeSnapshotUnchanged(t *testing.T) {
+	token := strings.Repeat("ef", 32)
+	var gotScope string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var command request
+		if json.NewDecoder(r.Body).Decode(&command) != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		gotScope = command.Scope
+		json.NewEncoder(w).Encode(response{
+			ProtocolVersion: protocolVersion,
+			PetsExport:      json.RawMessage(`{"protocol_version":1,"unchanged":true}`),
+		})
+	}))
+	defer server.Close()
+	_, portText, err := net.SplitHostPort(server.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pets, inv, unchanged, err := requestRuntimePetsWithScope(runtimeEndpoint{Port: port, Token: token}, "pets")
+	if err != nil || !unchanged || pets != nil || inv != nil {
+		t.Fatalf("got pets=%s inv=%s unchanged=%v err=%v", pets, inv, unchanged, err)
+	}
+	if gotScope != "pets" {
+		t.Fatalf("scope = %q, want pets", gotScope)
+	}
+}

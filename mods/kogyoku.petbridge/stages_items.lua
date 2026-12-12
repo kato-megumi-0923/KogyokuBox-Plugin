@@ -19,7 +19,7 @@ local ctx = {
   stamina = nil,
   weekly = nil,
   droplet_expire_at = 0,
-  chunk = 15,
+  chunk = 10,
   accessories = {},       -- 装备位：guid / id / quality / level
   accessory_done = 0,
   accessory_list = nil,
@@ -597,7 +597,7 @@ for i = ctx.done + 1, last do
   if rec.is_task and rec.bag_type == 0 then
     rec.bag_type = 5
   end
-  if clock_fn and (clock_fn() - batch_start) >= 0.025 then
+  if clock_fn and (clock_fn() - batch_start) >= 0.004 then
     break
   end
 end
@@ -608,7 +608,7 @@ if done_until < #ctx.items then return "more" end
 if ctx.accessory_list ~= nil then
   local read = 0
   while ctx.accessory_done < ctx.accessory_list.Count and read < 25 do
-    if clock_fn and (clock_fn() - batch_start) >= 0.025 then
+    if clock_fn and (clock_fn() - batch_start) >= 0.004 then
       break
     end
     local guid = ctx.accessory_list[ctx.accessory_done]

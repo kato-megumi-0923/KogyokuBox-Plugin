@@ -1,12 +1,12 @@
 local stages = require("stages")
 local items = require("stages_items")
-local cleanup = [[package.loaded["__kogyoku_pet_plugin_ctx"] = nil package.loaded["__kogyoku_items_ctx"] = nil]]
+local cleanup = [[package.loaded["__kogyoku_pet_plugin_ctx"] = nil package.loaded["__kogyoku_items_ctx"] = nil package.loaded["__kogyoku_collect_scope"] = nil package.loaded["__kogyoku_collect_owner"] = nil]]
 
 -- run executes one of the bundled collection stages on the runtime's game thread.
 -- session returns one opaque identity for the current ready world and character.
--- 一次请求同时采集奇波与家园：先跑奇波阶段，再跑道具阶段，最后拼成一个回包。
+-- full 模式一次采集奇波与家园道具；pets 模式只做奇波轻量增量采集，跳过道具阶段。
 return function(run, session)
-  local step, owner, done, pets_json
+  local step, owner, done, pets_json, scope
 
   local chunks = {
     init = stages.init,
@@ -19,7 +19,7 @@ return function(run, session)
 
   local function finish(payload, err)
     local callback = done
-    step, owner, done, pets_json = nil, nil, nil, nil
+    step, owner, done, pets_json, scope = nil, nil, nil, nil, nil
     callback(payload, err)
   end
 
@@ -29,12 +29,22 @@ return function(run, session)
     return '{"protocol_version":1,"pets_export":' .. pets .. ',"inventory":' .. inventory .. '}'
   end
 
+  local function combine_pets_only()
+    local pets = pets_json:gsub("%s+$", "")
+    return '{"protocol_version":1,"pets_export":' .. pets .. '}'
+  end
+
   local collector = {}
 
-  function collector.request(callback)
+  function collector.request(req_scope, callback)
+    if type(req_scope) == "function" then
+      callback = req_scope
+      req_scope = "full"
+    end
     if done then return false, "已有采集请求正在执行" end
     local current = session()
     if not current then return false, "当前角色尚未进入大世界" end
+    scope = (req_scope == "pets") and "pets" or "full"
     step, owner, done = "init", current, callback
     return true
   end
@@ -42,16 +52,28 @@ return function(run, session)
   function collector.tick()
     if not done then return end
     if session() ~= owner then
+      pcall(run, cleanup)
       finish(nil, "采集期间角色或世界已切换，请重新刷新")
       return
+    end
+
+    if step == "init" then
+      local mode = (scope == "pets") and "pets" or "full"
+      pcall(run, 'package.loaded["__kogyoku_collect_scope"] = "' .. mode .. '"\npackage.loaded["__kogyoku_collect_owner"] = ' .. string.format("%q", tostring(owner)))
     end
 
     local source = chunks[step]
     local ok, result = pcall(run, source)
     if ok then
-      if step == "init" and result == "ready" then
-        step = "batch"
-        return
+      if step == "init" then
+        if result == "unchanged" then
+          pcall(run, cleanup)
+          finish('{"protocol_version":1,"unchanged":true}')
+          return
+        elseif result == "ready" then
+          step = "batch"
+          return
+        end
       elseif step == "batch" then
         if result == "done" then
           step = "finish"
@@ -61,6 +83,11 @@ return function(run, session)
         end
       elseif step == "finish" and type(result) == "string" and result:match("^%s*{") then
         pets_json = result
+        if scope == "pets" then
+          pcall(run, cleanup)
+          finish(combine_pets_only())
+          return
+        end
         step = "items_init"
         return
       elseif step == "items_init" and result == "ready" then
@@ -74,6 +101,7 @@ return function(run, session)
           return
         end
       elseif step == "items_finish" and type(result) == "string" and result:match("^%s*{") then
+        pcall(run, cleanup)
         finish(combine(result))
         return
       end

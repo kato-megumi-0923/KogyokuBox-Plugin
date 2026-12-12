@@ -80,8 +80,14 @@ func (b *runtimeBridge) read(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	// 用 task ID 的奇偶位编码采集范围，避免改动宿主 C++ DLL：
+	// 奇数 = 全量（full），偶数 = 仅奇波增量（pets）。
 	b.nextID++
-	task := &pendingRead{id: b.nextID, result: make(chan response, 1)}
+	id := b.nextID*2 - 1
+	if command.Scope == "pets" {
+		id++
+	}
+	task := &pendingRead{id: id, result: make(chan response, 1)}
 	b.pending = task
 	b.mu.Unlock()
 	defer func() {
