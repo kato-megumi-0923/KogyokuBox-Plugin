@@ -74,3 +74,26 @@ func TestRuntimeSnapshotUnchanged(t *testing.T) {
 		t.Fatalf("scope = %q, want pets", gotScope)
 	}
 }
+
+func TestRuntimeSnapshotStatusOnly(t *testing.T) {
+	token := strings.Repeat("12", 32)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(response{
+			ProtocolVersion: protocolVersion,
+			PetsExport:      json.RawMessage(`{"protocol_version":1,"inventory":{"partial_status":true,"weekly":{"home_sell_income":10000000}}}`),
+		})
+	}))
+	defer server.Close()
+	_, portText, err := net.SplitHostPort(server.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pets, inv, unchanged, err := requestRuntimePetsWithScope(runtimeEndpoint{Port: port, Token: token}, "pets")
+	if err != nil || unchanged || pets != nil || !strings.Contains(string(inv), `"home_sell_income":10000000`) {
+		t.Fatalf("got pets=%s inv=%s unchanged=%v err=%v", pets, inv, unchanged, err)
+	}
+}

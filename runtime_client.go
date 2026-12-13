@@ -122,6 +122,7 @@ func requestRuntimePetsWithScope(endpoint runtimeEndpoint, scope string) (json.R
 	}
 	// 采集器把两段结果包在一个对象里：{"pets_export":{...},"inventory":{...}}
 	// 或轻量不变包：{"protocol_version":1,"unchanged":true}
+	// 或仅体力/周常状态更新包：{"protocol_version":1,"inventory":{"partial_status":true,...}}
 	var combined struct {
 		Unchanged bool            `json:"unchanged"`
 		Pets      json.RawMessage `json:"pets_export"`
@@ -131,7 +132,7 @@ func requestRuntimePetsWithScope(endpoint runtimeEndpoint, scope string) (json.R
 		if combined.Unchanged {
 			return nil, nil, true, nil
 		}
-		if len(combined.Pets) > 0 {
+		if len(combined.Pets) > 0 || len(combined.Inventory) > 0 {
 			return combined.Pets, combined.Inventory, false, nil
 		}
 	}

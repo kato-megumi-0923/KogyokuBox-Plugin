@@ -12,6 +12,7 @@ return function(run, session)
     init = stages.init,
     batch = stages.batch,
     finish = stages.finish,
+    status = items.status,
     items_init = items.init,
     items_batch = items.batch,
     items_finish = items.finish,
@@ -32,6 +33,11 @@ return function(run, session)
   local function combine_pets_only()
     local pets = pets_json:gsub("%s+$", "")
     return '{"protocol_version":1,"pets_export":' .. pets .. '}'
+  end
+
+  local function combine_status_only(status_json)
+    local status = status_json:gsub("%s+$", "")
+    return '{"protocol_version":1,"inventory":' .. status .. '}'
   end
 
   local collector = {}
@@ -67,8 +73,8 @@ return function(run, session)
     if ok then
       if step == "init" then
         if result == "unchanged" then
-          pcall(run, cleanup)
-          finish('{"protocol_version":1,"unchanged":true}')
+          pets_json = nil
+          step = "status"
           return
         elseif result == "ready" then
           step = "batch"
@@ -84,12 +90,29 @@ return function(run, session)
       elseif step == "finish" and type(result) == "string" and result:match("^%s*{") then
         pets_json = result
         if scope == "pets" then
-          pcall(run, cleanup)
-          finish(combine_pets_only())
+          step = "status"
           return
         end
         step = "items_init"
         return
+      elseif step == "status" then
+        if result == "unchanged" then
+          pcall(run, cleanup)
+          if pets_json then
+            finish(combine_pets_only())
+          else
+            finish('{"protocol_version":1,"unchanged":true}')
+          end
+          return
+        elseif type(result) == "string" and result:match("^%s*{") then
+          pcall(run, cleanup)
+          if pets_json then
+            finish(combine(result))
+          else
+            finish(combine_status_only(result))
+          end
+          return
+        end
       elseif step == "items_init" and result == "ready" then
         step = "items_batch"
         return
