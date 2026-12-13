@@ -502,6 +502,13 @@ if type(L_PlayerStore) == "table" then
     velvet_obtain_count = catalog_obtain_count(500313),
     collected_at = nowTs,
   }
+  ctx.currencies = {
+    home_coin = cur_num(103),
+    yuni = cur_num(2),
+    rainbow_crystal = cur_num(1),
+    star_rainbow = cur_num(901),
+    collected_at = nowTs,
+  }
 end
 
 return "ready"
@@ -983,6 +990,12 @@ if ctx.weekly ~= nil then
     ctx.weekly.nebula_obtain_count, ctx.weekly.velvet_obtain_count,
     ctx.weekly.collected_at)
 end
+if ctx.currencies ~= nil then
+  out[#out + 1] = string.format(
+    '  "currencies": {"home_coin": %d, "yuni": %d, "rainbow_crystal": %d, "star_rainbow": %d, "collected_at": %d},',
+    ctx.currencies.home_coin, ctx.currencies.yuni, ctx.currencies.rainbow_crystal,
+    ctx.currencies.star_rainbow, ctx.currencies.collected_at)
+end
 out[#out + 1] = '  "item_count": ' .. #ctx.items .. ","
 out[#out + 1] = '  "seed_warehouse_count": ' .. #seeds .. ","
 out[#out + 1] = '  "home_building_count": ' .. #ctx.buildings .. ","
@@ -1050,8 +1063,8 @@ out[#out + 1] = '  "item_details": ' .. det_state.json
 out[#out + 1] = "}"
 
 local owner = tostring(package.loaded["__kogyoku_collect_owner"] or "")
-if owner ~= "" and (ctx.stamina ~= nil or ctx.weekly ~= nil) then
-  local st, wk = ctx.stamina, ctx.weekly
+if owner ~= "" and (ctx.stamina ~= nil or ctx.weekly ~= nil or ctx.currencies ~= nil) then
+  local st, wk, cur = ctx.stamina, ctx.weekly, ctx.currencies
   package.loaded["__kogyoku_status_cache"] = {
     owner = owner,
     fp = table.concat({
@@ -1067,6 +1080,10 @@ if owner ~= "" and (ctx.stamina ~= nil or ctx.weekly ~= nil) then
       tostring(wk and wk.abyss_star or -1),
       tostring(wk and wk.nebula_obtain_count or -1),
       tostring(wk and wk.velvet_obtain_count or -1),
+      tostring(cur and cur.home_coin or -1),
+      tostring(cur and cur.yuni or -1),
+      tostring(cur and cur.rainbow_crystal or -1),
+      tostring(cur and cur.star_rainbow or -1),
     }, "|"),
   }
 end
@@ -1243,6 +1260,13 @@ local weekly = {
   velvet_obtain_count = catalog_obtain_count(500313),
   collected_at = nowTs,
 }
+local currencies = {
+  home_coin = cur_num(103),
+  yuni = cur_num(2),
+  rainbow_crystal = cur_num(1),
+  star_rainbow = cur_num(901),
+  collected_at = nowTs,
+}
 
 local fp = table.concat({
   tostring(stamina and stamina.current or -1),
@@ -1257,6 +1281,10 @@ local fp = table.concat({
   tostring(weekly.abyss_star),
   tostring(weekly.nebula_obtain_count),
   tostring(weekly.velvet_obtain_count),
+  tostring(currencies.home_coin),
+  tostring(currencies.yuni),
+  tostring(currencies.rainbow_crystal),
+  tostring(currencies.star_rainbow),
 }, "|")
 
 local prev = package.loaded["__kogyoku_status_cache"]
@@ -1281,6 +1309,10 @@ parts[#parts + 1] = string.format(
   weekly.abyss_start_at, weekly.abyss_end_at, weekly.abyss_star, weekly.abyss_star_max,
   weekly.nebula_obtain_count, weekly.velvet_obtain_count,
   weekly.collected_at)
+parts[#parts + 1] = string.format(
+  '"currencies": {"home_coin": %d, "yuni": %d, "rainbow_crystal": %d, "star_rainbow": %d, "collected_at": %d}',
+  currencies.home_coin, currencies.yuni, currencies.rainbow_crystal,
+  currencies.star_rainbow, currencies.collected_at)
 
 return "{" .. table.concat(parts, ", ") .. "}\n"
 ]=],
