@@ -78,6 +78,43 @@ try {
         $releasePath = Join-Path $output 'release.json'
         [System.IO.File]::WriteAllText($releasePath, $release, (New-Object System.Text.UTF8Encoding($false)))
         Write-Output "release.json: $releasePath"
+
+        # Release 正文：当前版本展开、历史版本收进折叠块（与小玉工具箱格式一致）。
+        # 顶部版本日期跟随本次构建日；CHANGELOG 源文件不变、始终完整。
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        $nl = [Environment]::NewLine
+        $modList = ($manifest.mods | ForEach-Object { '`' + $_ + '`' }) -join '、'
+        $intro = "插件版本 ``$($manifest.version)``（包哈希 ``$($hash.Substring(0,8))``），包含 $modList。$nl$nl"
+        $notes = ''
+        if (Test-Path -LiteralPath 'CHANGELOG.md') {
+            $history = Get-Content -LiteralPath 'CHANGELOG.md' -Raw -Encoding UTF8
+            $buildDate = Get-Date -Format 'yyyyMMdd'
+            $dateMatch = [regex]::Match($history, '(?m)^(## \d+\.\d+\.\d+ · )\d{8}')
+            if ($dateMatch.Success) {
+                $history = $history.Substring(0, $dateMatch.Index) +
+                    $dateMatch.Groups[1].Value + $buildDate +
+                    $history.Substring($dateMatch.Index + $dateMatch.Length)
+            }
+            # 第二个版本标题及之后收进 <details>，默认只展开当前版本。
+            $versionHeads = [regex]::Matches($history, '(?m)^## \d+\.\d+\.\d+ · \d{8}')
+            if ($versionHeads.Count -gt 1) {
+                $foldAt = $versionHeads[1].Index
+                $head = $history.Substring(0, $foldAt).TrimEnd()
+                $tail = $history.Substring($foldAt).TrimEnd()
+                $history = $head + $nl + $nl +
+                    '<details>' + $nl +
+                    '<summary>展开查看历史版本更新日志</summary>' + $nl + $nl +
+                    $tail + $nl + $nl +
+                    '</details>'
+            }
+            $notes = $history.TrimEnd()
+        }
+        $fixed = "### 说明$nl$nl" +
+            "- 小玉通过 ``release.json`` 的 sha256 判断是否需要重新安装；同版本覆盖发布时，插件状态行显示 ``$($manifest.version)(<包哈希前 8 位>)``。$nl" +
+            "- 模组开关与热加载不变，游戏内改开关约 0.5 秒生效。"
+        $notesPath = Join-Path $output 'release-notes.md'
+        [System.IO.File]::WriteAllText($notesPath, $intro + $notes + $nl + $nl + $fixed + $nl, $utf8NoBom)
+        Write-Output "release-notes.md: $notesPath"
     }
 } finally {
     $env:GOOS = $savedGOOS
