@@ -531,73 +531,103 @@ end
 
 local clock_fn = type(os) == "table" and os.clock or nil
 local batch_start = clock_fn and clock_fn() or 0
+local BUDGET = 0.0025
+local item_tpl_cache = package.loaded["__kogyoku_item_tpl_cache"]
+if type(item_tpl_cache) ~= "table" then
+  item_tpl_cache = {}
+  package.loaded["__kogyoku_item_tpl_cache"] = item_tpl_cache
+end
 local last = math.min(ctx.done + ctx.chunk, #ctx.items)
 local done_until = ctx.done
 for i = ctx.done + 1, last do
   done_until = i
   local rec = ctx.items[i]
-  rec.name, rec.bag_type, rec.item_type, rec.rarity = "", 0, 0, 0
-  local okRow, row = false, nil
-  if common ~= nil and not rec.is_task then
-    okRow, row = pcall(common.getTplById, common, rec.id)
-  end
-  if okRow and row ~= nil then
-    local okName, name = pcall(function() return common:getName(row) end)
-    if okName and type(name) == "string" then rec.name = name end
-    local okBag, bagType = pcall(function() return common:getBagType(row) end)
-    if okBag and type(bagType) == "number" then rec.bag_type = bagType end
-    local okType, itemType = pcall(function() return common:getType(row) end)
-    if okType and type(itemType) == "number" then rec.item_type = itemType end
-    local okRarity, rarity = pcall(function() return common:getRarity(row) end)
-    if okRarity and type(rarity) == "number" then rec.rarity = rarity end
-    local subType = tonumber(pick(row, "subType")) or 0
-    ctx.details[tostring(rec.id)] = {
-      name = rec.name,
-      desc = lang_text(pick(row, "desc")),
-      special_desc = lang_text(pick(row, "specialDesc")),
-      icon = lang_text(pick(row, "icon")),
-      sub_type = subType,
-    }
-  elseif task_tpl ~= nil then
-    local okTRow, trow = pcall(task_tpl.getTplById, task_tpl, rec.id)
-    if okTRow and trow ~= nil then
-      local okName, name = pcall(function() return task_tpl:getName(trow) end)
-      if okName and type(name) == "string" and name ~= "" then
-        rec.name = name
-      else
-        local okN2, n2 = pcall(function() return task_tpl:_getName(trow) end)
-        rec.name = (okN2 and type(n2) == "string" and n2 ~= "") and n2 or lang_text(pick(trow, "name"))
-      end
-      local okBag, bagType = pcall(function() return task_tpl:getBagType(trow) end)
-      if okBag and type(bagType) == "number" and bagType > 0 then
-        rec.bag_type = bagType
-      else
-        local okB2, b2 = pcall(function() return task_tpl:_getBagtype(trow) end)
-        rec.bag_type = (okB2 and type(b2) == "number" and b2 > 0) and b2 or (tonumber(pick(trow, "bagType")) or 5)
-      end
-      local okRarity, rarity = pcall(function() return task_tpl:getRarity(trow) end)
-      if okRarity and type(rarity) == "number" then
-        rec.rarity = rarity
-      else
-        local okR2, r2 = pcall(function() return task_tpl:_getRarity(trow) end)
-        rec.rarity = (okR2 and type(r2) == "number") and r2 or (tonumber(pick(trow, "rarity")) or 0)
-      end
-      local okDesc, desc = pcall(function() return task_tpl:_getDesc(trow) end)
-      local okSDesc, sdesc = pcall(function() return task_tpl:_getSpecialdesc(trow) end)
-      local okIcon, icon = pcall(function() return task_tpl:_getIcon(trow) end)
-      ctx.details[tostring(rec.id)] = {
+  local cache_key = (rec.is_task and "t:" or "c:") .. tostring(rec.id)
+  local cached = item_tpl_cache[cache_key]
+  if type(cached) == "table" then
+    rec.name = cached.name
+    rec.bag_type = cached.bag_type
+    rec.item_type = cached.item_type
+    rec.rarity = cached.rarity
+    if cached.detail ~= nil then
+      ctx.details[tostring(rec.id)] = cached.detail
+    end
+  else
+    rec.name, rec.bag_type, rec.item_type, rec.rarity = "", 0, 0, 0
+    local det = nil
+    local okRow, row = false, nil
+    if common ~= nil and not rec.is_task then
+      okRow, row = pcall(common.getTplById, common, rec.id)
+    end
+    if okRow and row ~= nil then
+      local okName, name = pcall(function() return common:getName(row) end)
+      if okName and type(name) == "string" then rec.name = name end
+      local okBag, bagType = pcall(function() return common:getBagType(row) end)
+      if okBag and type(bagType) == "number" then rec.bag_type = bagType end
+      local okType, itemType = pcall(function() return common:getType(row) end)
+      if okType and type(itemType) == "number" then rec.item_type = itemType end
+      local okRarity, rarity = pcall(function() return common:getRarity(row) end)
+      if okRarity and type(rarity) == "number" then rec.rarity = rarity end
+      local subType = tonumber(pick(row, "subType")) or 0
+      det = {
         name = rec.name,
-        desc = (okDesc and type(desc) == "string") and desc or lang_text(pick(trow, "desc")),
-        special_desc = (okSDesc and type(sdesc) == "string") and sdesc or lang_text(pick(trow, "specialDesc")),
-        icon = (okIcon and type(icon) == "string") and icon or lang_text(pick(trow, "icon")),
-        sub_type = 0,
+        desc = lang_text(pick(row, "desc")),
+        special_desc = lang_text(pick(row, "specialDesc")),
+        icon = lang_text(pick(row, "icon")),
+        sub_type = subType,
+      }
+      ctx.details[tostring(rec.id)] = det
+    elseif task_tpl ~= nil then
+      local okTRow, trow = pcall(task_tpl.getTplById, task_tpl, rec.id)
+      if okTRow and trow ~= nil then
+        local okName, name = pcall(function() return task_tpl:getName(trow) end)
+        if okName and type(name) == "string" and name ~= "" then
+          rec.name = name
+        else
+          local okN2, n2 = pcall(function() return task_tpl:_getName(trow) end)
+          rec.name = (okN2 and type(n2) == "string" and n2 ~= "") and n2 or lang_text(pick(trow, "name"))
+        end
+        local okBag, bagType = pcall(function() return task_tpl:getBagType(trow) end)
+        if okBag and type(bagType) == "number" and bagType > 0 then
+          rec.bag_type = bagType
+        else
+          local okB2, b2 = pcall(function() return task_tpl:_getBagtype(trow) end)
+          rec.bag_type = (okB2 and type(b2) == "number" and b2 > 0) and b2 or (tonumber(pick(trow, "bagType")) or 5)
+        end
+        local okRarity, rarity = pcall(function() return task_tpl:getRarity(trow) end)
+        if okRarity and type(rarity) == "number" then
+          rec.rarity = rarity
+        else
+          local okR2, r2 = pcall(function() return task_tpl:_getRarity(trow) end)
+          rec.rarity = (okR2 and type(r2) == "number") and r2 or (tonumber(pick(trow, "rarity")) or 0)
+        end
+        local okDesc, desc = pcall(function() return task_tpl:_getDesc(trow) end)
+        local okSDesc, sdesc = pcall(function() return task_tpl:_getSpecialdesc(trow) end)
+        local okIcon, icon = pcall(function() return task_tpl:_getIcon(trow) end)
+        det = {
+          name = rec.name,
+          desc = (okDesc and type(desc) == "string") and desc or lang_text(pick(trow, "desc")),
+          special_desc = (okSDesc and type(sdesc) == "string") and sdesc or lang_text(pick(trow, "specialDesc")),
+          icon = (okIcon and type(icon) == "string") and icon or lang_text(pick(trow, "icon")),
+          sub_type = 0,
+        }
+        ctx.details[tostring(rec.id)] = det
+      end
+    end
+    if rec.is_task and rec.bag_type == 0 then
+      rec.bag_type = 5
+    end
+    if common ~= nil or task_tpl ~= nil then
+      item_tpl_cache[cache_key] = {
+        name = rec.name,
+        bag_type = rec.bag_type,
+        item_type = rec.item_type,
+        rarity = rec.rarity,
+        detail = det,
       }
     end
   end
-  if rec.is_task and rec.bag_type == 0 then
-    rec.bag_type = 5
-  end
-  if clock_fn and (clock_fn() - batch_start) >= 0.004 then
+  if clock_fn and (clock_fn() - batch_start) >= BUDGET then
     break
   end
 end
@@ -608,7 +638,7 @@ if done_until < #ctx.items then return "more" end
 if ctx.accessory_list ~= nil then
   local read = 0
   while ctx.accessory_done < ctx.accessory_list.Count and read < 25 do
-    if clock_fn and (clock_fn() - batch_start) >= 0.004 then
+    if clock_fn and (clock_fn() - batch_start) >= BUDGET then
       break
     end
     local guid = ctx.accessory_list[ctx.accessory_done]
@@ -708,6 +738,13 @@ return "done"
 local ctx = package.loaded["__kogyoku_items_ctx"]
 if type(ctx) ~= "table" then return "采集上下文丢失" end
 
+local clock_fn = type(os) == "table" and os.clock or nil
+local frame_start = clock_fn and clock_fn() or 0
+local BUDGET = 0.0025
+local function over_budget()
+  return clock_fn ~= nil and (clock_fn() - frame_start) >= BUDGET
+end
+
 local function json_str(s)
   s = tostring(s)
   s = s:gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\n", "\\n"):gsub("\r", "\\r"):gsub("\t", "\\t")
@@ -751,6 +788,46 @@ local function json_val(v)
     return "{" .. table.concat(parts, ",") .. "}"
   end
   return json_str(tostring(v))
+end
+
+local detail_json_cache = package.loaded["__kogyoku_item_detail_json"]
+if type(detail_json_cache) ~= "table" then
+  detail_json_cache = {}
+  package.loaded["__kogyoku_item_detail_json"] = detail_json_cache
+end
+
+-- 分帧序列化 item_details（按物品 ID 复用已序列化片段，避免 125KB 字典单帧卡顿）。
+local det_state = ctx.det_state
+if type(det_state) ~= "table" then
+  local det_keys = {}
+  for k in pairs(ctx.details or {}) do det_keys[#det_keys + 1] = tostring(k) end
+  table.sort(det_keys)
+  det_state = { keys = det_keys, idx = 1, parts = {} }
+  ctx.det_state = det_state
+end
+if det_state.idx <= #det_state.keys then
+  local details = ctx.details or {}
+  local keys = det_state.keys
+  local parts = det_state.parts
+  local n = #keys
+  while det_state.idx <= n do
+    local k = keys[det_state.idx]
+    det_state.idx = det_state.idx + 1
+    local entry = detail_json_cache[k]
+    if type(entry) ~= "string" then
+      local val = details[k]
+      entry = json_str(k) .. ":" .. json_val(val)
+      detail_json_cache[k] = entry
+      parts[#parts + 1] = entry
+      if over_budget() and det_state.idx <= n then return "more" end
+    else
+      parts[#parts + 1] = entry
+    end
+  end
+  det_state.json = "{" .. table.concat(parts, ",") .. "}"
+  if over_budget() then return "more" end
+elseif det_state.json == nil then
+  det_state.json = "{}"
 end
 
 local seeds = {}
@@ -969,7 +1046,7 @@ for i = 1, #heroes do
     json_str(h.id), h.level or 0, h.star or 0, h.rank or 0, h.grade or 0, comma)
 end
 out[#out + 1] = "  ],"
-out[#out + 1] = '  "item_details": ' .. json_val(ctx.details or {})
+out[#out + 1] = '  "item_details": ' .. det_state.json
 out[#out + 1] = "}"
 
 local owner = tostring(package.loaded["__kogyoku_collect_owner"] or "")

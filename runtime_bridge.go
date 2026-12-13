@@ -96,7 +96,7 @@ func (b *runtimeBridge) read(w http.ResponseWriter, r *http.Request) {
 		b.mu.Unlock()
 	}()
 
-	timer := time.NewTimer(15 * time.Second)
+	timer := time.NewTimer(25 * time.Second)
 	defer timer.Stop()
 	select {
 	case result := <-task.result:
@@ -198,7 +198,7 @@ func runRuntimeBridge(ctx context.Context) error {
 		Handler:           &runtimeBridge{token: endpoint.Token},
 		ReadHeaderTimeout: 3 * time.Second,
 		ReadTimeout:       5 * time.Second,
-		WriteTimeout:      18 * time.Second,
+		WriteTimeout:      28 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
 	stop := context.AfterFunc(ctx, func() { _ = server.Close() })

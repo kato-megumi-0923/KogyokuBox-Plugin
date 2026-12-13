@@ -87,14 +87,18 @@ return function(run, session)
         elseif result == "more" then
           return
         end
-      elseif step == "finish" and type(result) == "string" and result:match("^%s*{") then
-        pets_json = result
-        if scope == "pets" then
-          step = "status"
+      elseif step == "finish" then
+        if result == "more" then
+          return
+        elseif type(result) == "string" and result:match("^%s*{") then
+          pets_json = result
+          if scope == "pets" then
+            step = "status"
+            return
+          end
+          step = "items_init"
           return
         end
-        step = "items_init"
-        return
       elseif step == "status" then
         if result == "unchanged" then
           pcall(run, cleanup)
@@ -123,10 +127,14 @@ return function(run, session)
         elseif result == "more" then
           return
         end
-      elseif step == "items_finish" and type(result) == "string" and result:match("^%s*{") then
-        pcall(run, cleanup)
-        finish(combine(result))
-        return
+      elseif step == "items_finish" then
+        if result == "more" then
+          return
+        elseif type(result) == "string" and result:match("^%s*{") then
+          pcall(run, cleanup)
+          finish(combine(result))
+          return
+        end
       end
     end
 

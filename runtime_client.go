@@ -81,7 +81,7 @@ func requestRuntimePetsWithScope(endpoint runtimeEndpoint, scope string) (json.R
 	transport := &http.Transport{DisableKeepAlives: true}
 	client := &http.Client{
 		Transport: transport,
-		Timeout:   20 * time.Second,
+		Timeout:   30 * time.Second,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
