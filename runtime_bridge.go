@@ -68,7 +68,7 @@ func (b *runtimeBridge) read(w http.ResponseWriter, r *http.Request) {
 	b.mu.Lock()
 	if b.pending != nil {
 		b.mu.Unlock()
-		writeRuntimeReply(w, response{ProtocolVersion: protocolVersion, Error: "正在采集奇波数据"})
+		writeRuntimeReply(w, response{ProtocolVersion: protocolVersion, Error: "正在同步奇波数据"})
 		return
 	}
 	if time.Since(b.lastCollectorContact) > 3*time.Second {
@@ -102,7 +102,7 @@ func (b *runtimeBridge) read(w http.ResponseWriter, r *http.Request) {
 	case result := <-task.result:
 		writeRuntimeReply(w, result)
 	case <-timer.C:
-		writeRuntimeReply(w, response{ProtocolVersion: protocolVersion, Error: "游戏采集组件未在限定时间内返回快照"})
+		writeRuntimeReply(w, response{ProtocolVersion: protocolVersion, Error: "游戏同步组件未在限定时间内返回快照"})
 	case <-r.Context().Done():
 	}
 }
@@ -181,7 +181,7 @@ func runRuntimeBridge(ctx context.Context) error {
 	}
 	info, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if errors.Is(err, os.ErrExist) {
-		return fmt.Errorf("采集桥接已启动，或上次退出后留下了运行时配置：%s", path)
+		return fmt.Errorf("同步桥接已启动，或上次退出后留下了运行时配置：%s", path)
 	}
 	if err != nil {
 		return err
@@ -204,7 +204,7 @@ func runRuntimeBridge(ctx context.Context) error {
 	stop := context.AfterFunc(ctx, func() { _ = server.Close() })
 	defer stop()
 	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
-		return fmt.Errorf("采集桥接退出：%w", err)
+		return fmt.Errorf("同步桥接退出：%w", err)
 	}
 	return nil
 }

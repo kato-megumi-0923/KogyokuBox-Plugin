@@ -38,13 +38,13 @@ func readRuntimePetsWithScope(scope string) (json.RawMessage, json.RawMessage, b
 		return nil, nil, false, errRuntimeNotReady
 	}
 	if err != nil {
-		return nil, nil, false, fmt.Errorf("打开采集组件配置失败：%w", err)
+		return nil, nil, false, fmt.Errorf("打开同步组件配置失败：%w", err)
 	}
 	defer file.Close()
 	raw, err := io.ReadAll(io.LimitReader(file, 4097))
 	var endpoint runtimeEndpoint
 	if err != nil || len(raw) > 4096 || json.Unmarshal(raw, &endpoint) != nil {
-		return nil, nil, false, errors.New("采集组件配置无效")
+		return nil, nil, false, errors.New("同步组件配置无效")
 	}
 	return requestRuntimePetsWithScope(endpoint, scope)
 }
@@ -65,7 +65,7 @@ func requestRuntimePets(endpoint runtimeEndpoint) (json.RawMessage, json.RawMess
 func requestRuntimePetsWithScope(endpoint runtimeEndpoint, scope string) (json.RawMessage, json.RawMessage, bool, error) {
 	token, err := hex.DecodeString(endpoint.Token)
 	if endpoint.Port < 1 || endpoint.Port > 65535 || err != nil || len(token) != 32 {
-		return nil, nil, false, errors.New("采集组件端口或会话凭据无效")
+		return nil, nil, false, errors.New("同步组件端口或会话凭据无效")
 	}
 	body, err := json.Marshal(request{ProtocolVersion: protocolVersion, Command: "read_pets", Scope: scope})
 	if err != nil {
@@ -89,24 +89,24 @@ func requestRuntimePetsWithScope(endpoint runtimeEndpoint, scope string) (json.R
 	reply, err := client.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, nil, false, errors.New("本次采集已超时")
+			return nil, nil, false, errors.New("本次同步已超时")
 		}
 		return nil, nil, false, errRuntimeNotReady
 	}
 	defer reply.Body.Close()
 	if reply.StatusCode != http.StatusOK {
-		return nil, nil, false, fmt.Errorf("采集组件返回 HTTP %d", reply.StatusCode)
+		return nil, nil, false, fmt.Errorf("同步组件返回 HTTP %d", reply.StatusCode)
 	}
 	raw, err := io.ReadAll(io.LimitReader(reply.Body, maxRuntimeReply+1))
 	if err != nil {
-		return nil, nil, false, errors.New("读取采集结果失败")
+		return nil, nil, false, errors.New("读取同步结果失败")
 	}
 	if len(raw) > maxRuntimeReply {
-		return nil, nil, false, errors.New("采集结果超过大小限制")
+		return nil, nil, false, errors.New("同步结果超过大小限制")
 	}
 	var packet response
 	if json.Unmarshal(raw, &packet) != nil || packet.ProtocolVersion != protocolVersion {
-		return nil, nil, false, errors.New("采集结果格式或协议版本不兼容")
+		return nil, nil, false, errors.New("同步结果格式或协议版本不兼容")
 	}
 	if packet.State == "waiting_runtime" {
 		return nil, nil, false, errRuntimeNotReady
@@ -118,7 +118,7 @@ func requestRuntimePetsWithScope(endpoint runtimeEndpoint, scope string) (json.R
 		return nil, nil, true, nil
 	}
 	if len(packet.PetsExport) == 0 || packet.PetsExport[0] != '{' {
-		return nil, nil, false, errors.New("采集组件未返回奇波快照")
+		return nil, nil, false, errors.New("同步组件未返回奇波快照")
 	}
 	// 采集器把两段结果包在一个对象里：{"pets_export":{...},"inventory":{...}}
 	// 或轻量不变包：{"protocol_version":1,"unchanged":true}

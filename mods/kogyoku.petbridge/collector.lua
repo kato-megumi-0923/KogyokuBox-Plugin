@@ -47,7 +47,7 @@ return function(run, session)
       callback = req_scope
       req_scope = "full"
     end
-    if done then return false, "已有采集请求正在执行" end
+    if done then return false, "已有同步请求正在执行" end
     local current = session()
     if not current then return false, "当前角色尚未进入大世界" end
     scope = (req_scope == "pets") and "pets" or "full"
@@ -59,7 +59,7 @@ return function(run, session)
     if not done then return end
     if session() ~= owner then
       pcall(run, cleanup)
-      finish(nil, "采集期间角色或世界已切换，请重新刷新")
+      finish(nil, "同步期间角色或世界已切换，请重新刷新")
       return
     end
 
@@ -141,9 +141,9 @@ return function(run, session)
     pcall(run, cleanup)
     local reason = tostring(result)
     if ok and (result == nil or reason == "") then
-      reason = "采集阶段没有返回数据（角色或场景可能已卸载）"
+      reason = "同步阶段没有返回数据（角色或场景可能已卸载）"
     end
-    finish(nil, "采集失败：" .. reason)
+    finish(nil, "同步失败：" .. reason)
   end
 
   return collector

@@ -11,7 +11,7 @@ local function stage_runner(game)
   local miss_sentinel = "__KOGYOKU_STAGE_MISS__"
 
   local function exec(manager, code)
-    local result = assert(game.invoke(manager, "DoString", {"System.String"}, code), "采集阶段未返回结果")
+    local result = assert(game.invoke(manager, "DoString", {"System.String"}, code), "同步阶段未返回结果")
     return game.invoke(result, "GetValue", {"System.Int32"}, 0)
   end
 
@@ -44,10 +44,14 @@ if not uid or tostring(uid) == "0" then return "" end
 return tostring(uid) .. ":" .. CS.UnityEngine.SceneManagement.SceneManager.GetActiveScene().name
 ]]
 
+local WORLD_SETTLE_SECONDS = 15
+local world_ready_fn, report_fn
+local world_ready_since, world_settled = nil, false
+
 function mod.on_start(ctx)
   local bridge = ctx.pet_bridge
   if not bridge then
-    ctx.report("waiting_bridge", "当前运行时尚未连接采集桥")
+    ctx.report("waiting_bridge", "当前运行时尚未连接同步桥")
     return
   end
   local run = stage_runner(ctx.game)
@@ -56,15 +60,51 @@ function mod.on_start(ctx)
     local ok, value = pcall(run, identity)
     if ok and type(value) == "string" and value ~= "" then return value end
   end, bridge.take, bridge.publish)
-  ctx.report("active", "等待小玉工具箱请求奇波数据")
+  world_ready_fn = ctx.world_ready
+  report_fn = ctx.report
+  world_ready_since = nil
+  world_settled = false
+  ctx.report("active", "等待进入大世界")
 end
 
 function mod.on_tick()
+  if world_ready_fn and report_fn then
+    if world_ready_fn() then
+      if not world_settled then
+        local clock_fn = type(os) == "table" and os.clock or nil
+        if clock_fn then
+          local now = clock_fn()
+          if not world_ready_since then
+            world_ready_since = now
+          elseif (now - world_ready_since) >= WORLD_SETTLE_SECONDS then
+            world_settled = true
+            report_fn("active", "大世界已就绪，等待小玉工具箱同步")
+          end
+        else
+          world_ready_since = (world_ready_since or 0) + 1
+          if world_ready_since >= 900 then
+            world_settled = true
+            report_fn("active", "大世界已就绪，等待小玉工具箱同步")
+          end
+        end
+      end
+    else
+      world_ready_since = nil
+      if world_settled then
+        world_settled = false
+        report_fn("active", "等待进入大世界")
+      end
+    end
+  end
   if tick then tick() end
 end
 
 function mod.on_stop()
   tick = nil
+  world_ready_fn = nil
+  report_fn = nil
+  world_ready_since = nil
+  world_settled = false
   return true
 end
 

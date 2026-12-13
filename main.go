@@ -28,7 +28,7 @@ type response struct {
 	State           string          `json:"state,omitempty"`
 }
 
-var errRuntimeNotReady = errors.New("等待游戏采集组件连接")
+var errRuntimeNotReady = errors.New("等待游戏同步组件连接")
 
 func main() {
 	if len(os.Args) > 1 {
