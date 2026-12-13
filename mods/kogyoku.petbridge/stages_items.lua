@@ -643,22 +643,24 @@ if type(L_HeroStore) == "table" and not ctx.heroes_done then
       if ok and type(v) == "number" and v > 0 then cid = math.floor(v); break end
     end
     if cid <= 0 then return end
-    local lv, star, rank = 0, 0, 0
+    local lv, star, rank, grade = 0, 0, 0, 0
     local okL, vL = pcall(function() return h.lv or h.level end)
     if okL and type(vL) == "number" then lv = math.floor(vL) end
     local okS, vS = pcall(function() return h.heroStar or h.star end)
     if okS and type(vS) == "number" then star = math.floor(vS) end
     local okR, vR = pcall(function() return h.heroRank or h.rank end)
     if okR and type(vR) == "number" then rank = math.floor(vR) end
+    local okG, vG = pcall(function() return h.heroGrade or h.grade end)
+    if okG and type(vG) == "number" then grade = math.floor(vG) end
     local id = tostring(cid)
     local prev = seen[id]
     if prev then
       if lv > prev.level then
-        prev.level, prev.star, prev.rank = lv, star, rank
+        prev.level, prev.star, prev.rank, prev.grade = lv, star, rank, grade
       end
       return
     end
-    local rec = { id = id, level = lv, star = star, rank = rank }
+    local rec = { id = id, level = lv, star = star, rank = rank, grade = grade }
     seen[id] = rec
     ctx.heroes[#ctx.heroes + 1] = rec
   end
@@ -963,8 +965,8 @@ for i = 1, #heroes do
   local h = heroes[i]
   local comma = (i < #heroes) and "," or ""
   out[#out + 1] = string.format(
-    '    {"id": %s, "level": %d, "star": %d, "rank": %d}%s',
-    json_str(h.id), h.level or 0, h.star or 0, h.rank or 0, comma)
+    '    {"id": %s, "level": %d, "star": %d, "rank": %d, "grade": %d}%s',
+    json_str(h.id), h.level or 0, h.star or 0, h.rank or 0, h.grade or 0, comma)
 end
 out[#out + 1] = "  ],"
 out[#out + 1] = '  "item_details": ' .. json_val(ctx.details or {})
