@@ -10,6 +10,7 @@ local ctx = {
   seed_by_id = {},
   buildings = {},
   trees = {},          -- 已种植果树（crop.field_type == 3）
+  crops = {},          -- 已种植农田作物（旱田 / 良田）
   farm_normal = 0,
   farm_fertile = 0,
   player_name = "",
@@ -184,13 +185,12 @@ local function find_crop_info(guid)
   return nil
 end
 
--- 果树：星级取种子表的 cropStar；收获明细取 dna_fruit_drop_result.reward.rewards。
-local function collect_tree(b, guid, bid, cropInfo, tree)
+-- 果树与农田作物共用的采集逻辑：星级取种子表的 cropStar；收获明细优先取 drop_result / rewards。
+local function collect_planted(b, guid, bid, cropInfo, tree, outList)
   local okCrop, crop = pcall(function() return b.crop end)
   if not okCrop or crop == nil then return end
   local seedId = num_of(crop, { "seedId", "seed_id" }, 0)
   if seedId <= 0 then return end
-  if tree == nil then return end
 
   local star, expireExp = 1, 0
   local okSeeds, seeds = pcall(function() return crop.tdHomeSeeds end)
@@ -198,33 +198,42 @@ local function collect_tree(b, guid, bid, cropInfo, tree)
     local okStar, v = pcall(function() return seeds.cropStar end)
     if okStar and type(v) == "number" and v > 0 then star = math.floor(v) end
   end
-  local okExp, v = pcall(function() return tree.curStarLevelExp end)
-  if okExp and type(v) == "number" and v > 0 then expireExp = math.floor(v) end
+  if tree ~= nil then
+    local okExp, v = pcall(function() return tree.curStarLevelExp end)
+    if okExp and type(v) == "number" and v > 0 then expireExp = math.floor(v) end
+  end
 
   local okState, rawState = pcall(function() return crop.state end)
   local harvest, harvestCount = {}, 0
-  if cropInfo ~= nil and type(cropInfo.dna_fruit_drop_result) == "table" then
-    local drop = cropInfo.dna_fruit_drop_result
-    local rewards = nil
-    if type(drop.reward) == "table" then rewards = drop.reward.rewards end
-    if type(rewards) == "table" then
-      local count = 0
-      local okCnt, c = pcall(function() return rewards.Count end)
-      if okCnt and type(c) == "number" then count = c else count = #rewards end
-      for i = 1, count do
-        local okR, r = pcall(function() return rewards[i] end)
-        if okR and r ~= nil then
-          local id = num_of(r, { "itemid", "itemId", "item_id" }, 0)
-          local n = num_of(r, { "itemnum", "itemNum", "item_num", "num" }, 0)
-          if id > 0 and n > 0 then
-            harvest[#harvest + 1] = { id = id, count = n }
-            harvestCount = harvestCount + n
-          end
+  local function add_rewards(rewards)
+    if type(rewards) ~= "table" then return end
+    local count = 0
+    local okCnt, c = pcall(function() return rewards.Count end)
+    if okCnt and type(c) == "number" then count = c else count = #rewards end
+    for i = 1, count do
+      local okR, r = pcall(function() return rewards[i] end)
+      if okR and r ~= nil then
+        local id = num_of(r, { "itemid", "itemId", "item_id" }, 0)
+        local n = num_of(r, { "itemnum", "itemNum", "item_num", "num" }, 0)
+        if id > 0 and n > 0 then
+          harvest[#harvest + 1] = { id = id, count = n }
+          harvestCount = harvestCount + n
         end
       end
     end
-    if harvestCount <= 0 and type(drop.drop_ids) == "table" then
-      harvestCount = #drop.drop_ids
+  end
+  if cropInfo ~= nil then
+    for _, key in ipairs({ "dna_fruit_drop_result", "drop_result", "crop_drop_result" }) do
+      local drop = cropInfo[key]
+      if type(drop) == "table" then
+        if type(drop.reward) == "table" then add_rewards(drop.reward.rewards) end
+        if harvestCount <= 0 and type(drop.rewards) == "table" then add_rewards(drop.rewards) end
+        if harvestCount <= 0 and type(drop.drop_ids) == "table" then harvestCount = #drop.drop_ids end
+      end
+      if harvestCount > 0 then break end
+    end
+    if harvestCount <= 0 and type(cropInfo.reward) == "table" then
+      add_rewards(cropInfo.reward.rewards)
     end
   end
   if harvestCount <= 0 and type(tree) == "table" then
@@ -234,8 +243,12 @@ local function collect_tree(b, guid, bid, cropInfo, tree)
       if okCnt and type(c) == "number" then harvestCount = math.floor(c) end
     end
   end
+  if harvestCount <= 0 and okSeeds and seeds ~= nil then
+    local n = num_of(seeds, { "harvestNum", "harvestCount", "cropNum" }, 0)
+    if n > 0 then harvestCount = math.floor(n) end
+  end
 
-  ctx.trees[#ctx.trees + 1] = {
+  outList[#outList + 1] = {
     guid = guid,
     build_id = bid,
     seed_id = seedId,
@@ -283,7 +296,11 @@ if type(L_HomeStore) == "table" then
           elseif bid == 20331 and not isTree then
             ctx.farm_fertile = ctx.farm_fertile + 1
           end
-          if isTree then collect_tree(b, guid, bid, cropInfo, treeData) end
+          if isTree then
+            collect_planted(b, guid, bid, cropInfo, treeData, ctx.trees)
+          elseif bid == 20161 or bid == 20331 then
+            collect_planted(b, guid, bid, cropInfo, nil, ctx.crops)
+          end
           local okAuto, auto = pcall(function() return b.auto end)
           if okAuto and auto ~= nil then
             local okSeeds, seeds = pcall(function() return auto.seeds end)
@@ -932,41 +949,47 @@ local function seed_crop_name(seed_id)
   return read_tpl_name(tpl, row)
 end
 
-local trees = {}
-for _, tree in ipairs(ctx.trees or {}) do
-  local harvest = {}
-  local first = ""
-  for _, item in ipairs(tree.harvest or {}) do
-    local name = item_name(item.id)
-    if first == "" then first = name end
-    harvest[#harvest + 1] = { id = item.id, name = name, count = item.count }
+local function build_planted_entries(rawList, isTree)
+  local res = {}
+  for _, entry in ipairs(rawList or {}) do
+    local harvest = {}
+    local first = ""
+    for _, item in ipairs(entry.harvest or {}) do
+      local name = item_name(item.id)
+      if first == "" then first = name end
+      harvest[#harvest + 1] = { id = item.id, name = name, count = item.count }
+    end
+    -- 先查种子表；查不到再退回种子名，最后才用果实名兜底。
+    local name = seed_crop_name(entry.seed_id)
+    if name == "" then
+      name = item_name(entry.seed_id):gsub("种子$", "")
+      if isTree and name ~= "" and not name:match("树$") then name = name .. "树" end
+    end
+    if name == "" then
+      name = first
+      if isTree and name ~= "" then name = name:gsub("果$", "果树") end
+    end
+    res[#res + 1] = {
+      guid = entry.guid,
+      build_id = entry.build_id,
+      seed_id = entry.seed_id,
+      name = name,
+      star = entry.star,
+      star_exp = entry.star_exp,
+      state = entry.state,
+      state_start_time = entry.state_start_time,
+      state_finish_time = entry.state_finish_time,
+      water_num = entry.water_num,
+      water_max = entry.water_max,
+      harvest = harvest,
+      harvest_count = entry.harvest_count,
+    }
   end
-  -- 先查种子表；查不到再退回种子名，最后才用果实名兜底。
-  local name = seed_crop_name(tree.seed_id)
-  if name == "" then
-    name = item_name(tree.seed_id):gsub("种子$", "")
-    if name ~= "" and not name:match("树$") then name = name .. "树" end
-  end
-  if name == "" then
-    name = first
-    if name ~= "" then name = name:gsub("果$", "果树") end
-  end
-  trees[#trees + 1] = {
-    guid = tree.guid,
-    build_id = tree.build_id,
-    seed_id = tree.seed_id,
-    name = name,
-    star = tree.star,
-    star_exp = tree.star_exp,
-    state = tree.state,
-    state_start_time = tree.state_start_time,
-    state_finish_time = tree.state_finish_time,
-    water_num = tree.water_num,
-    water_max = tree.water_max,
-    harvest = harvest,
-    harvest_count = tree.harvest_count,
-  }
+  return res
 end
+
+local trees = build_planted_entries(ctx.trees, true)
+local crops = build_planted_entries(ctx.crops, false)
 
 local out = {}
 out[#out + 1] = "{"
@@ -1026,18 +1049,22 @@ for i = 1, #ctx.buildings do
 end
 out[#out + 1] = "  ],"
 out[#out + 1] = '  "farmlands": {"normal": ' .. ctx.farm_normal .. ', "fertile": ' .. ctx.farm_fertile .. '},'
-out[#out + 1] = '  "tree_count": ' .. #trees .. ","
-out[#out + 1] = '  "trees": ['
-for i = 1, #trees do
-  local t = trees[i]
-  local comma = (i < #trees) and "," or ""
-  out[#out + 1] = string.format(
-    '    {"guid": %d, "build_id": %d, "seed_id": %d, "name": %s, "star": %d, "star_exp": %d, "state": %d, "state_start_time": %d, "state_finish_time": %d, "water_num": %d, "water_max": %d, "harvest_count": %d, "harvest": %s}%s',
-    t.guid, t.build_id, t.seed_id, json_str(t.name or ""), t.star or 1, t.star_exp or 0,
-    t.state or 0, t.state_start_time or 0, t.state_finish_time or 0, t.water_num or 0, t.water_max or 0,
-    t.harvest_count or 0, json_val(t.harvest or {}), comma)
+local function append_planted_json(out, fieldCount, fieldList, list)
+  out[#out + 1] = '  "' .. fieldCount .. '": ' .. #list .. ","
+  out[#out + 1] = '  "' .. fieldList .. '": ['
+  for i = 1, #list do
+    local t = list[i]
+    local comma = (i < #list) and "," or ""
+    out[#out + 1] = string.format(
+      '    {"guid": %d, "build_id": %d, "seed_id": %d, "name": %s, "star": %d, "star_exp": %d, "state": %d, "state_start_time": %d, "state_finish_time": %d, "water_num": %d, "water_max": %d, "harvest_count": %d, "harvest": %s}%s',
+      t.guid, t.build_id, t.seed_id, json_str(t.name or ""), t.star or 1, t.star_exp or 0,
+      t.state or 0, t.state_start_time or 0, t.state_finish_time or 0, t.water_num or 0, t.water_max or 0,
+      t.harvest_count or 0, json_val(t.harvest or {}), comma)
+  end
+  out[#out + 1] = "  ],"
 end
-out[#out + 1] = "  ],"
+append_planted_json(out, "tree_count", "trees", trees)
+append_planted_json(out, "crop_count", "crops", crops)
 out[#out + 1] = '  "accessory_count": ' .. #(ctx.accessories or {}) .. ","
 out[#out + 1] = '  "accessories": ['
 local accs = ctx.accessories or {}
