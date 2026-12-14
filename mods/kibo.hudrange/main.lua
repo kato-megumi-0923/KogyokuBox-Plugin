@@ -25,6 +25,7 @@ local special_list, target_hint = {}, nil
 local seen_ids, prev_count = {}, nil
 local known_by_world = {}
 local camera_type
+local lua_mgr_type
 local last_cmd = ""
 
 local function number_at(g, obj, field)
@@ -99,9 +100,15 @@ local function compute_target_hint(g, list)
   if type(list) ~= "table" or #list == 0 then
     return nil
   end
+  local function format_head(kind, name)
+    if type(name) == "string" and name ~= "" then
+      return kind .. "·" .. name
+    end
+    return kind
+  end
   local cx, _, cz, fx, fz = camera_pose(g)
   if not cx then
-    return list[1].kind
+    return format_head(list[1].kind, list[1].name)
   end
   local best, best_d
   for _, item in ipairs(list) do
@@ -110,19 +117,20 @@ local function compute_target_hint(g, list)
       local d = math.sqrt(dx * dx + dz * dz)
       if not best_d or d < best_d then
         best_d = d
-        best = { kind = item.kind, dx = dx, dz = dz, dist = d }
+        best = { kind = item.kind, name = item.name, dx = dx, dz = dz, dist = d }
       end
     end
   end
   if not best then
-    return list[1].kind
+    return format_head(list[1].kind, list[1].name)
   end
   local meters = math.floor(best.dist + 0.5)
   local dir = relative_dir_label(best.dx, best.dz, fx, fz)
+  local head = format_head(best.kind, best.name)
   if dir then
-    return string.format("%s · %s %dm", best.kind, dir, meters)
+    return string.format("%s · %s %dm", head, dir, meters)
   end
-  return string.format("%s · %dm", best.kind, meters)
+  return string.format("%s · %dm", head, meters)
 end
 
 local function read_vec3(g, v)
@@ -188,26 +196,116 @@ local function current_world_id(g, world_cls)
   return 0
 end
 
-local function lookup_server_kind(g, world_cls, oid)
+local function clean_lang_name(raw)
+  if raw == nil then return nil end
+  local s = tostring(raw):gsub(":%s*%-?%d+%s*$", ""):gsub("^%s*(.-)%s*$", "%1")
+  if s == "" or s == "nil" or s:sub(1, 1) == ":" then
+    return nil
+  end
+  return s
+end
+
+local function lookup_enemy_name(g, wid, oid, sd)
+  if not oid or oid <= 0 then return nil end
+  lua_mgr_type = lua_mgr_type or g.find("Lens.Framework.Managers", "LuaManager")
+  if not lua_mgr_type then return nil end
+  local ok_started, started = pcall(g.invoke, lua_mgr_type, "IsLuaStarted", {})
+  if not ok_started or started ~= true then return nil end
+  local sidx = (sd and number_at(g, sd, "<SpecialIndex>k__BackingField")) or 0
+  local code = string.format([[
+    local wid, oid, sidx = %d, %d, %d
+    local T = CS.Azur.Gameplay.Table
+    local function clean(v)
+      if v == nil then return nil end
+      local s = tostring(v):gsub(":%%s*%%-?%%d+%%s*$", ""):gsub("^%%s*(.-)%%s*$", "%%1")
+      if s == "" or s == "nil" or s:sub(1, 1) == ":" then return nil end
+      return s
+    end
+    local sid = 0
+    local ok1, svc = pcall(function() return CS.Lens.Gameplay.Modules.Azur.AzurWorld.service.map end)
+    if ok1 and svc then
+      local okd, d = pcall(function() return svc:GetDynamicData(oid) end)
+      if okd and d and d.spawnerId and d.spawnerId > 0 then sid = d.spawnerId end
+    end
+    if sid <= 0 and type(L_GameTpl) == "table" then
+      local okw, wt = pcall(function() return L_GameTpl:getWorldMapTpl() end)
+      if okw and wt then
+        local okr, row = pcall(function() return wt:getTplById(wid, oid) end)
+        if okr and row then
+          local oks, v = pcall(function() return wt:getSpawnerId(row) end)
+          if oks and type(v) == "number" and v > 0 then sid = v
+          elseif row.spawnerId and row.spawnerId > 0 then sid = row.spawnerId end
+        end
+      end
+    end
+    if sid <= 0 then return "" end
+    local oksp, sp = pcall(function() return T.TDWorldSpawnerTable.GetData(sid) end)
+    if not oksp or not sp then return "" end
+    local spName = clean(sp.name)
+    local resId = tonumber(sp.resourceId) or 0
+    if resId > 0 then
+      local okg, grp = pcall(function() return T.TDWorldEnemyGroupTable.GetData(resId) end)
+      if okg and grp and grp.enemyList ~= nil then
+        local el = grp.enemyList
+        local eid = 0
+        if type(el) == "string" then
+          local ids = {}
+          for tok in el:gmatch("%%d+") do ids[#ids + 1] = tonumber(tok) end
+          eid = ids[sidx + 1] or ids[1] or 0
+        else
+          local okc, n = pcall(function() return el.Length or el.Count end)
+          if okc and type(n) == "number" and n > 0 then
+            local pick = (sidx >= 0 and sidx < n) and sidx or 0
+            local oki, v = pcall(function() return el[pick] end)
+            if oki and type(v) == "number" then eid = v end
+          end
+        end
+        if eid > 0 then
+          local oke, en = pcall(function() return T.TDEnemyTable.GetData(eid) end)
+          if oke and en then
+            local nm = clean(en.name)
+            if nm then return nm end
+          end
+        end
+      end
+    end
+    if spName then return spName end
+    if resId > 0 then
+      local oke, en = pcall(function() return T.TDEnemyTable.GetData(resId) end)
+      if oke and en then
+        local nm = clean(en.name)
+        if nm then return nm end
+      end
+    end
+    return ""
+  ]], wid or 0, oid, sidx)
+  local okr, arr = pcall(g.invoke, lua_mgr_type, "DoString", { "System.String" }, code)
+  if not okr or not arr then return nil end
+  local okv, val = pcall(g.invoke, arr, "GetValue", { "System.Int32" }, 0)
+  if not okv or type(val) ~= "string" then return nil end
+  return clean_lang_name(val)
+end
+
+local function lookup_server_kind(g, world_cls, wid, oid)
   local oks, svc = pcall(g.invoke, world_cls, "get_service", {})
-  if not oks or not svc then return nil end
+  if not oks or not svc then return nil, nil end
   local okm, map_svc = pcall(g.get, svc, "map")
-  if not okm or not map_svc then return nil end
+  if not okm or not map_svc then return nil, nil end
   local oksm, srv = pcall(g.get, map_svc, "m_Server")
-  if not oksm or not srv then return nil end
+  if not oksm or not srv then return nil, nil end
   local okd, dict = pcall(g.get, srv, "m_ObjectServerDatas")
-  if not okd or not dict then return nil end
+  if not okd or not dict then return nil, nil end
   local oki, obj = pcall(g.invoke, dict, "get_Item", { "System.Int32" }, oid)
-  if not oki or not obj then return nil end
+  if not oki or not obj then return nil, nil end
   local oksd, sd = pcall(g.get, obj, "_syncData")
-  if not oksd or not sd then return nil end
+  if not oksd or not sd then return nil, nil end
   local st = number_at(g, sd, "<SpecialType>k__BackingField") or 0
   local sv = number_at(g, sd, "<SpecialValue>k__BackingField") or 0
   local ci = number_at(g, sd, "<ColorfulId>k__BackingField") or 0
   if st ~= 0 or sv ~= 0 or ci ~= 0 then
-    return special_kind_label(st, ci)
+    return special_kind_label(st, ci), lookup_enemy_name(g, wid, oid, sd)
   end
-  return nil
+  return nil, nil
 end
 
 -- 每 0.25s 捕获一次 SpecialMonsterHudManager.m_MainScreenTipsTargets 的瞬时坐标，
@@ -237,12 +335,12 @@ local function capture_hud_targets(ctx, g, manager, world_cls)
       if entry then
         entry.x, entry.y, entry.z = pos.x, pos.y, pos.z
       else
-        local kind = lookup_server_kind(g, world_cls, oid)
+        local kind, name = lookup_server_kind(g, world_cls, wid, oid)
         if kind then
-          known[oid] = { id = oid, kind = kind, x = pos.x, y = pos.y, z = pos.z }
+          known[oid] = { id = oid, kind = kind, name = name, x = pos.x, y = pos.y, z = pos.z }
           added = true
           if ctx and ctx.log then
-            ctx.log(string.format("cached HUD target world=%d oid=%s kind=%s pos=(%.1f,%.1f,%.1f)", wid, tostring(oid), kind, pos.x, pos.y, pos.z))
+            ctx.log(string.format("cached HUD target world=%d oid=%s kind=%s name=%s pos=(%.1f,%.1f,%.1f)", wid, tostring(oid), kind, tostring(name or ""), pos.x, pos.y, pos.z))
           end
         end
       end
@@ -296,11 +394,11 @@ local function scan_server_specials(ctx, g, manager, world_cls)
       if entry then
         entry.x, entry.y, entry.z = pos.x, pos.y, pos.z
       else
-        local kind = lookup_server_kind(g, world_cls, oid)
+        local kind, name = lookup_server_kind(g, world_cls, wid, oid)
         if kind then
-          known[oid] = { id = oid, kind = kind, x = pos.x, y = pos.y, z = pos.z }
+          known[oid] = { id = oid, kind = kind, name = name, x = pos.x, y = pos.y, z = pos.z }
           if ctx and ctx.log then
-            ctx.log(string.format("cached HUD target world=%d oid=%s kind=%s pos=(%.1f,%.1f,%.1f)", wid, tostring(oid), kind, pos.x, pos.y, pos.z))
+            ctx.log(string.format("cached HUD target world=%d oid=%s kind=%s name=%s pos=(%.1f,%.1f,%.1f)", wid, tostring(oid), kind, tostring(name or ""), pos.x, pos.y, pos.z))
           end
         end
       end
@@ -344,6 +442,9 @@ local function scan_server_specials(ctx, g, manager, world_cls)
             local is_new = known[oid] == nil
             local entry = known[oid] or { id = oid }
             entry.kind = special_kind_label(st, ci)
+            if not entry.name then
+              entry.name = lookup_enemy_name(g, wid, oid, sd)
+            end
             if hud_pos[oid] then
               entry.x, entry.y, entry.z = hud_pos[oid].x, hud_pos[oid].y, hud_pos[oid].z
             else
