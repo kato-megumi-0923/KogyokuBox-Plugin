@@ -114,7 +114,7 @@ try {
             $notes = $history.TrimEnd()
         }
         $fixed = "### 说明$nl$nl" +
-            "- 小玉通过 ``release.json`` 的 sha256 判断是否需要重新安装；同版本覆盖发布时，插件状态行显示 ``$($manifest.version)(<包哈希前 8 位>)``。$nl" +
+            "- 小玉通过 ``release.json`` 的 ``version`` 判断是否需要更新，``sha256`` 用于校验下载内容；同版本覆盖发布时，插件状态行显示 ``$($manifest.version)(<包哈希前 8 位>)``。$nl" +
             "- 模组开关与热加载不变，游戏内改开关约 0.5 秒生效。"
         $notesPath = Join-Path $output 'release-notes.md'
         [System.IO.File]::WriteAllText($notesPath, $intro + $notes + $nl + $nl + $fixed + $nl, $utf8NoBom)
