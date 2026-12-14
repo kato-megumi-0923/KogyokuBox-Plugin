@@ -93,14 +93,14 @@ try {
         if (Test-Path -LiteralPath 'CHANGELOG.md') {
             $history = Get-Content -LiteralPath 'CHANGELOG.md' -Raw -Encoding UTF8
             $buildDate = Get-Date -Format 'yyyyMMdd'
-            $dateMatch = [regex]::Match($history, '(?m)^(## \d+\.\d+\.\d+(?:\.\d+)? · )\d{8}')
+            $dateMatch = [regex]::Match($history, '(?m)^(## \d+\.\d+\.\d+(?:\.[1-9]\d*)? · )\d{8}')
             if ($dateMatch.Success) {
                 $history = $history.Substring(0, $dateMatch.Index) +
                     $dateMatch.Groups[1].Value + $buildDate +
                     $history.Substring($dateMatch.Index + $dateMatch.Length)
             }
             # 第二个版本标题及之后收进 <details>，默认只展开当前版本。
-            $versionHeads = [regex]::Matches($history, '(?m)^## \d+\.\d+\.\d+(?:\.\d+)? · \d{8}')
+            $versionHeads = [regex]::Matches($history, '(?m)^## \d+\.\d+\.\d+(?:\.[1-9]\d*)? · \d{8}')
             if ($versionHeads.Count -gt 1) {
                 $foldAt = $versionHeads[1].Index
                 $head = $history.Substring(0, $foldAt).TrimEnd()
@@ -114,7 +114,7 @@ try {
             $notes = $history.TrimEnd()
         }
         $fixed = "### 说明$nl$nl" +
-            "- 小玉通过 ``release.json`` 的 ``version`` 判断是否需要更新，``sha256`` 用于校验下载内容；同版本覆盖发布时，插件状态行显示 ``$($manifest.version)(<包哈希前 8 位>)``。$nl" +
+            "- 小玉通过 ``release.json`` 的 ``version`` 判断是否需要更新，``sha256`` 用于校验下载内容；插件状态行显示 ``$($manifest.version) (<包哈希前 8 位>)``。$nl" +
             "- 模组开关与热加载不变，游戏内改开关约 0.5 秒生效。"
         $notesPath = Join-Path $output 'release-notes.md'
         [System.IO.File]::WriteAllText($notesPath, $intro + $notes + $nl + $nl + $fixed + $nl, $utf8NoBom)
