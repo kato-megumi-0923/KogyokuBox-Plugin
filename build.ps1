@@ -74,7 +74,11 @@ try {
     Write-Output "ZIP: $zip"
     Write-Output "SHA-256: $hash"
     if ($ReleaseURL) {
-        $release = [ordered]@{ url = $ReleaseURL; sha256 = $hash } | ConvertTo-Json
+        $release = [ordered]@{
+            version = $manifest.version
+            url     = $ReleaseURL
+            sha256  = $hash
+        } | ConvertTo-Json
         $releasePath = Join-Path $output 'release.json'
         [System.IO.File]::WriteAllText($releasePath, $release, (New-Object System.Text.UTF8Encoding($false)))
         Write-Output "release.json: $releasePath"
@@ -89,14 +93,14 @@ try {
         if (Test-Path -LiteralPath 'CHANGELOG.md') {
             $history = Get-Content -LiteralPath 'CHANGELOG.md' -Raw -Encoding UTF8
             $buildDate = Get-Date -Format 'yyyyMMdd'
-            $dateMatch = [regex]::Match($history, '(?m)^(## \d+\.\d+\.\d+ · )\d{8}')
+            $dateMatch = [regex]::Match($history, '(?m)^(## \d+\.\d+\.\d+(?:-fix\d+)? · )\d{8}')
             if ($dateMatch.Success) {
                 $history = $history.Substring(0, $dateMatch.Index) +
                     $dateMatch.Groups[1].Value + $buildDate +
                     $history.Substring($dateMatch.Index + $dateMatch.Length)
             }
             # 第二个版本标题及之后收进 <details>，默认只展开当前版本。
-            $versionHeads = [regex]::Matches($history, '(?m)^## \d+\.\d+\.\d+ · \d{8}')
+            $versionHeads = [regex]::Matches($history, '(?m)^## \d+\.\d+\.\d+(?:-fix\d+)? · \d{8}')
             if ($versionHeads.Count -gt 1) {
                 $foldAt = $versionHeads[1].Index
                 $head = $history.Substring(0, $foldAt).TrimEnd()
