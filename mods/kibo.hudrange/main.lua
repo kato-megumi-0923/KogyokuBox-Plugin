@@ -221,22 +221,63 @@ local function lookup_enemy_name(g, wid, oid, sd)
       if s == "" or s == "nil" or s:sub(1, 1) == ":" then return nil end
       return s
     end
-    local sid = 0
+    local function name_from_group(gid)
+      if not gid or gid <= 0 then return nil end
+      local okg, grp = pcall(function() return T.TDWorldEnemyGroupTable.GetData(gid) end)
+      if not okg or not grp or grp.enemyList == nil then return nil end
+      local el = grp.enemyList
+      local eid = 0
+      if type(el) == "string" then
+        local ids = {}
+        for tok in el:gmatch("%%d+") do ids[#ids + 1] = tonumber(tok) end
+        eid = ids[sidx + 1] or ids[1] or 0
+      else
+        local okc, n = pcall(function() return el.Length or el.Count end)
+        if okc and type(n) == "number" and n > 0 then
+          local pick = (sidx >= 0 and sidx < n) and sidx or 0
+          local oki, v = pcall(function() return el[pick] end)
+          if oki and type(v) == "number" then eid = v end
+        end
+      end
+      if eid > 0 then
+        local oke, en = pcall(function() return T.TDEnemyTable.GetData(eid) end)
+        if oke and en then return clean(en.name) end
+      end
+      return nil
+    end
+
+    local sid, expandId = 0, 0
     local ok1, svc = pcall(function() return CS.Lens.Gameplay.Modules.Azur.AzurWorld.service.map end)
     if ok1 and svc then
       local okd, d = pcall(function() return svc:GetDynamicData(oid) end)
-      if okd and d and d.spawnerId and d.spawnerId > 0 then sid = d.spawnerId end
+      if okd and d then
+        if d.spawnerId and d.spawnerId > 0 then sid = d.spawnerId end
+        if d.expandId and d.expandId > 0 then expandId = d.expandId end
+      end
     end
-    if sid <= 0 and type(L_GameTpl) == "table" then
+    if type(L_GameTpl) == "table" and (sid <= 0 or expandId <= 0) then
       local okw, wt = pcall(function() return L_GameTpl:getWorldMapTpl() end)
       if okw and wt then
         local okr, row = pcall(function() return wt:getTplById(wid, oid) end)
         if okr and row then
-          local oks, v = pcall(function() return wt:getSpawnerId(row) end)
-          if oks and type(v) == "number" and v > 0 then sid = v
-          elseif row.spawnerId and row.spawnerId > 0 then sid = row.spawnerId end
+          if sid <= 0 then
+            local oks, v = pcall(function() return wt:getSpawnerId(row) end)
+            if oks and type(v) == "number" and v > 0 then sid = v
+            elseif row.spawnerId and row.spawnerId > 0 then sid = row.spawnerId end
+          end
+          if expandId <= 0 then
+            local oke, ev = pcall(function() return wt:getExpandId(row) end)
+            if oke and type(ev) == "number" and ev > 0 then expandId = ev
+            elseif row.expandId and row.expandId > 0 then expandId = row.expandId end
+          end
         end
       end
+    end
+
+    -- 通用刷怪点（如 spawnerId=99010）会把具体怪物组写在 TDWorldmap.expandId 上，优先查 expandId。
+    if expandId > 0 then
+      local nm = name_from_group(expandId)
+      if nm then return nm end
     end
     if sid <= 0 then return "" end
     local oksp, sp = pcall(function() return T.TDWorldSpawnerTable.GetData(sid) end)
@@ -244,30 +285,8 @@ local function lookup_enemy_name(g, wid, oid, sd)
     local spName = clean(sp.name)
     local resId = tonumber(sp.resourceId) or 0
     if resId > 0 then
-      local okg, grp = pcall(function() return T.TDWorldEnemyGroupTable.GetData(resId) end)
-      if okg and grp and grp.enemyList ~= nil then
-        local el = grp.enemyList
-        local eid = 0
-        if type(el) == "string" then
-          local ids = {}
-          for tok in el:gmatch("%%d+") do ids[#ids + 1] = tonumber(tok) end
-          eid = ids[sidx + 1] or ids[1] or 0
-        else
-          local okc, n = pcall(function() return el.Length or el.Count end)
-          if okc and type(n) == "number" and n > 0 then
-            local pick = (sidx >= 0 and sidx < n) and sidx or 0
-            local oki, v = pcall(function() return el[pick] end)
-            if oki and type(v) == "number" then eid = v end
-          end
-        end
-        if eid > 0 then
-          local oke, en = pcall(function() return T.TDEnemyTable.GetData(eid) end)
-          if oke and en then
-            local nm = clean(en.name)
-            if nm then return nm end
-          end
-        end
-      end
+      local nm = name_from_group(resId)
+      if nm then return nm end
     end
     if spName then return spName end
     if resId > 0 then
@@ -337,7 +356,7 @@ local function capture_hud_targets(ctx, g, manager, world_cls)
       else
         local kind, name = lookup_server_kind(g, world_cls, wid, oid)
         if kind then
-          known[oid] = { id = oid, kind = kind, name = name, x = pos.x, y = pos.y, z = pos.z }
+          known[oid] = { id = oid, kind = kind, name = name, name_ver = 3, x = pos.x, y = pos.y, z = pos.z }
           added = true
           if ctx and ctx.log then
             ctx.log(string.format("cached HUD target world=%d oid=%s kind=%s name=%s pos=(%.1f,%.1f,%.1f)", wid, tostring(oid), kind, tostring(name or ""), pos.x, pos.y, pos.z))
@@ -396,7 +415,7 @@ local function scan_server_specials(ctx, g, manager, world_cls)
       else
         local kind, name = lookup_server_kind(g, world_cls, wid, oid)
         if kind then
-          known[oid] = { id = oid, kind = kind, name = name, x = pos.x, y = pos.y, z = pos.z }
+          known[oid] = { id = oid, kind = kind, name = name, name_ver = 3, x = pos.x, y = pos.y, z = pos.z }
           if ctx and ctx.log then
             ctx.log(string.format("cached HUD target world=%d oid=%s kind=%s name=%s pos=(%.1f,%.1f,%.1f)", wid, tostring(oid), kind, tostring(name or ""), pos.x, pos.y, pos.z))
           end
@@ -442,8 +461,9 @@ local function scan_server_specials(ctx, g, manager, world_cls)
             local is_new = known[oid] == nil
             local entry = known[oid] or { id = oid }
             entry.kind = special_kind_label(st, ci)
-            if not entry.name then
+            if entry.name_ver ~= 3 then
               entry.name = lookup_enemy_name(g, wid, oid, sd)
+              entry.name_ver = 3
             end
             if hud_pos[oid] then
               entry.x, entry.y, entry.z = hud_pos[oid].x, hud_pos[oid].y, hud_pos[oid].z
