@@ -310,4 +310,26 @@ assert(classified:find('"farmlands":%s*{%s*"normal":%s*1,%s*"fertile":%s*1%s*}')
 assert(classified:find('"harvest_count":%s*18'), "树的收获数量应取 dna 掉落")
 L_HomeStore = nil
 
+-- 玩家 UID 应通过 L_PlayerManager:EncodePlayerUid 编码为游戏内显示的完整 UID。
+L_PlayerStore = {
+  getPlayerId = function() return 1797846235 end,
+  getPlayerName = function() return "夏川真凉" end,
+  getLv = function() return 50 end,
+  getPlayerBaseInfo = function() return { home_lv = 8 } end,
+}
+L_PlayerManager = {
+  EncodePlayerUid = function(_, raw)
+    if raw == 1797846235 then return "14682748123" end
+    return "0"
+  end,
+}
+package.loaded["__kogyoku_items_ctx"] = nil
+assert(load(items.init))()
+assert(load(items.batch))()
+local encoded_uid_out = assert(load(items.finish))()
+assert(encoded_uid_out:find('"player_uid":%s*"14682748123"'), "player_uid 应为 EncodePlayerUid 编码后的完整 UID")
+L_PlayerStore = nil
+L_PlayerManager = nil
+
+
 

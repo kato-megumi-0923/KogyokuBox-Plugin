@@ -345,7 +345,18 @@ table.sort(ctx.buildings, function(a, b) return a.id < b.id end)
 -- 4. 玩家与家园等级
 if type(L_PlayerStore) == "table" then
   local okU, uid = pcall(function() return L_PlayerStore:getPlayerId() end)
-  if okU and uid ~= nil and tostring(uid) ~= "0" then ctx.player_uid = tostring(uid) end
+  if okU and uid ~= nil and tostring(uid) ~= "0" then
+    ctx.player_uid = tostring(uid)
+    if type(L_PlayerManager) == "table" and type(L_PlayerManager.EncodePlayerUid) == "function" then
+      local okE, eu = pcall(function() return L_PlayerManager:EncodePlayerUid(uid) end)
+      if not okE or eu == nil or tostring(eu) == "0" or tostring(eu) == "" then
+        okE, eu = pcall(function() return L_PlayerManager:EncodePlayerUid() end)
+      end
+      if okE and eu ~= nil and tostring(eu) ~= "0" and tostring(eu) ~= "" then
+        ctx.player_uid = tostring(eu)
+      end
+    end
+  end
   local okN, name = pcall(function() return L_PlayerStore:getPlayerName() end)
   if okN and type(name) == "string" then ctx.player_name = name end
   local okL, lv = pcall(function() return L_PlayerStore:getLv() end)
