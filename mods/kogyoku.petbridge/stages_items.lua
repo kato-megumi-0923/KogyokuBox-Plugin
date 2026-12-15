@@ -367,14 +367,24 @@ if type(L_PlayerStore) == "table" then
         end
       end
     end
+    local collectedAt = (type(os) == "table" and type(os.time) == "function") and os.time() or 0
+    local serverNow = collectedAt
+    if type(L_TimeUtil) == "table" and type(L_TimeUtil.getServerTime) == "function" then
+      local okST, stVal = pcall(function() return L_TimeUtil.getServerTime() end)
+      if okST and type(stVal) == "number" and stVal > 0 then serverNow = stVal end
+    end
     local elapsed, interval = 0, 360
     if type(L_PlayerStore.staminaTimer) == "table" then
-      local c = L_PlayerStore.staminaTimer.consume
-      if type(c) == "number" and c >= 0 then elapsed = c end
       local d = L_PlayerStore.staminaTimer.duration
       if type(d) == "number" and d > 0 then interval = math.floor(d) end
     end
-    local collectedAt = (type(os) == "table" and type(os.time) == "function") and os.time() or 0
+    local okLast, lastRecoverTs = pcall(function() return L_PlayerStore:getCurrencyNum(200030) end)
+    if okLast and type(lastRecoverTs) == "number" and lastRecoverTs > 0 and serverNow >= lastRecoverTs then
+      elapsed = serverNow - lastRecoverTs
+    elseif type(L_PlayerStore.staminaTimer) == "table" then
+      local c = L_PlayerStore.staminaTimer.consume
+      if type(c) == "number" and c >= 0 then elapsed = c end
+    end
     ctx.stamina = {
       current = math.floor(stamVal),
       max = stamMax,
@@ -1142,12 +1152,22 @@ if okSt and type(stamVal) == "number" then
       end
     end
   end
+  local serverNow = nowTs
+  if type(L_TimeUtil) == "table" and type(L_TimeUtil.getServerTime) == "function" then
+    local okST, stVal = pcall(function() return L_TimeUtil.getServerTime() end)
+    if okST and type(stVal) == "number" and stVal > 0 then serverNow = stVal end
+  end
   local elapsed, interval = 0, 360
   if type(L_PlayerStore.staminaTimer) == "table" then
-    local c = L_PlayerStore.staminaTimer.consume
-    if type(c) == "number" and c >= 0 then elapsed = c end
     local d = L_PlayerStore.staminaTimer.duration
     if type(d) == "number" and d > 0 then interval = math.floor(d) end
+  end
+  local okLast, lastRecoverTs = pcall(function() return L_PlayerStore:getCurrencyNum(200030) end)
+  if okLast and type(lastRecoverTs) == "number" and lastRecoverTs > 0 and serverNow >= lastRecoverTs then
+    elapsed = serverNow - lastRecoverTs
+  elseif type(L_PlayerStore.staminaTimer) == "table" then
+    local c = L_PlayerStore.staminaTimer.consume
+    if type(c) == "number" and c >= 0 then elapsed = c end
   end
   stamina = {
     current = math.floor(stamVal),
