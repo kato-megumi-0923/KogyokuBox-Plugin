@@ -16,6 +16,7 @@ local ctx = {
   types = { 1, 2, 8, 9, 10 },
   type_idx = 1,
   cursor = 0,
+  cursor_is_first = true,
   seen_cursor = {},
   phase = "send", -- send | wait | cooldown
   wait_ticks = 0,
@@ -164,7 +165,7 @@ if ctx.phase == "cooldown" then
 end
 
 if ctx.phase == "send" then
-  if ctx.cursor == 0 then
+  if ctx.cursor_is_first then
     pcall(function() C_GachaMgr:ClearGachaHistory() end)
     ctx.seen_cursor = {}
     ctx.pages_in_type = 0
@@ -188,6 +189,7 @@ if ctx.phase == "send" then
     ctx.warnings[#ctx.warnings + 1] = "type=" .. tostring(gacha_type) .. " req failed: " .. tostring(errReq)
     ctx.type_idx = ctx.type_idx + 1
     ctx.cursor = 0
+    ctx.cursor_is_first = true
     ctx.phase = "cooldown"
     ctx.cooldown_ticks = 8
     return "more"
@@ -217,12 +219,19 @@ end
 if arrived then
   ctx.pages_in_type = ctx.pages_in_type + 1
   local has_more = false
-  local next_cursor = 0
+  local raw_next_cursor = nil
+  local next_cursor_str = ""
   pcall(function() has_more = (cur_rsp.hasMore == true) end)
-  pcall(function() next_cursor = math.floor(tonumber(tostring(cur_rsp.nextCursor)) or 0) end)
-  if has_more and next_cursor > 0 and not ctx.seen_cursor[next_cursor] and ctx.pages_in_type < 250 then
-    ctx.seen_cursor[next_cursor] = true
-    ctx.cursor = next_cursor
+  pcall(function()
+    raw_next_cursor = cur_rsp.nextCursor
+    if raw_next_cursor ~= nil then next_cursor_str = tostring(raw_next_cursor) end
+  end)
+  -- 原样保留 C# UInt64 游标对象，避免 Lua number 浮点转换在 >2^53 时丢精度
+  if has_more and raw_next_cursor ~= nil and next_cursor_str ~= "" and next_cursor_str ~= "0"
+     and not ctx.seen_cursor[next_cursor_str] and ctx.pages_in_type < 250 then
+    ctx.seen_cursor[next_cursor_str] = true
+    ctx.cursor = raw_next_cursor
+    ctx.cursor_is_first = false
     ctx.phase = "cooldown"
     ctx.cooldown_ticks = 10
     return "more"
@@ -236,6 +245,7 @@ end
 -- 当前卡池大类完成，切下一类
 ctx.type_idx = ctx.type_idx + 1
 ctx.cursor = 0
+ctx.cursor_is_first = true
 ctx.phase = "cooldown"
 ctx.cooldown_ticks = 10
 if ctx.type_idx > #ctx.types then
@@ -284,12 +294,40 @@ out[#out + 1] = '"pools":[' .. table.concat(pparts, ",") .. '],'
 
 -- records
 local rparts = {}
+local item_keys = {}
+local seen_item = {}
 for i = 1, #ctx.records do
   local r = ctx.records[i]
   rparts[#rparts + 1] = string.format('{"record_id":%d,"sub_index":%d,"pool_id":%d,"gacha_type":%d,"item_type":%d,"item_id":%d,"item_num":%d,"gacha_time":%d}',
     r.record_id, r.sub_index or 0, r.pool_id, r.gacha_type, r.item_type, r.item_id, r.item_num, r.gacha_time)
+  local ik = tostring(r.item_type) .. ":" .. tostring(r.item_id)
+  if not seen_item[ik] then
+    seen_item[ik] = true
+    item_keys[#item_keys + 1] = { key = ik, item_type = r.item_type, item_id = r.item_id }
+  end
 end
 out[#out + 1] = '"records":[' .. table.concat(rparts, ",") .. ']'
+
+-- 顺手从游戏运行时配表导出本次记录涉及物品的实时名称与星级，防止未来版本新角色/新灵子漏判
+local mparts = {}
+if type(L_ItemTplManager) == "table" and type(L_ItemTplManager.getItemConfig) == "function" then
+  for i = 1, #item_keys do
+    local entry = item_keys[i]
+    local okC, conf = pcall(function() return L_ItemTplManager:getItemConfig(entry.item_type, entry.item_id) end)
+    if okC and type(conf) == "table" then
+      local name = tostring(conf.name or "")
+      local q = tonumber(conf.quality)
+      if name ~= "" and q ~= nil then
+        local stars = math.floor(q) + 1
+        local kind = (entry.item_type == 1) and "hero" or "soul"
+        mparts[#mparts + 1] = json_str(entry.key) .. ':{"name":' .. json_str(name) .. ',"stars":' .. tostring(stars) .. ',"kind":' .. json_str(kind) .. '}'
+      end
+    end
+  end
+end
+if #mparts > 0 then
+  out[#out + 1] = ',"item_meta":{' .. table.concat(mparts, ",") .. '}'
+end
 
 if #ctx.warnings > 0 then
   local wparts = {}
