@@ -133,6 +133,8 @@ if ctx.type_idx > #ctx.types then
                 path = tostring(conf.icon_small or conf.icon_mid or conf.icon or "")
               else
                 path = tostring(conf.icon or "")
+                -- 灵子优先使用带拍立得相框的 SoulEssenceS 小图标，与其他灵子图标风格保持一致
+                path = path:gsub("SoulEssenceB/", "SoulEssenceS/"):gsub("tex_icon_soulessenceb_", "tex_icon_soulessences_")
               end
               if path ~= "" and #ctx.icon_jobs < 40 then
                 local okJ, go, img = pcall(function()
