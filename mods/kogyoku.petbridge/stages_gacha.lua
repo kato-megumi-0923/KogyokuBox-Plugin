@@ -118,11 +118,29 @@ if ctx.type_idx > #ctx.types then
       return C_LImage or (CS.Lens and CS.Lens.Framework and CS.Lens.Framework.UI and CS.Lens.Framework.UI.LImage)
     end)
     if okCls and limage_cls ~= nil and type(L_ItemTplManager) == "table" and type(L_ItemTplManager.getItemConfig) == "function" then
+      -- 工具箱已内置静态图标的角色与 4★/5★ 灵子 ID：直接跳过，仅对未来新版本未知卡兜底抓图
+      local known_heroes = {
+        [101003]=true,[101007]=true,[101008]=true,[101010]=true,[101014]=true,[102001]=true,
+        [103002]=true,[104001]=true,[107001]=true,[107002]=true,[107003]=true,[108001]=true,
+        [108002]=true,[108003]=true,[108005]=true,[109001]=true,[109002]=true,[111001]=true,
+        [112001]=true,[112002]=true,[199001]=true,[199002]=true,[199003]=true,[199008]=true,
+      }
+      local known_souls = {
+        [10001]=true,[10002]=true,[10008]=true,[10011]=true,[10018]=true,[10021]=true,[10032]=true,[10033]=true,[10037]=true,[10043]=true,
+        [10044]=true,[10071]=true,[10076]=true,[10078]=true,[10083]=true,[10084]=true,[10093]=true,[10094]=true,[10095]=true,[10097]=true,
+        [10098]=true,[10101]=true,[10107]=true,[10120]=true,[10121]=true,[10122]=true,[10123]=true,[10124]=true,[10125]=true,[10130]=true,
+        [10131]=true,[10132]=true,[10133]=true,[10136]=true,[10146]=true,[10147]=true,[10149]=true,[10150]=true,[10151]=true,[10152]=true,
+        [10154]=true,[10155]=true,[10156]=true,[10164]=true,[10169]=true,[10170]=true,[10175]=true,[10176]=true,[10196]=true,[10197]=true,
+        [10198]=true,[10200]=true,[10216]=true,[10217]=true,[10218]=true,[10219]=true,[10220]=true,[10221]=true,[10222]=true,[10223]=true,
+        [10224]=true,[10225]=true,[10237]=true,[10238]=true,[10239]=true,[10240]=true,[10241]=true,[10248]=true,[10252]=true,[10253]=true,
+        [10255]=true,
+      }
       local seen5 = {}
       for i = 1, #ctx.records do
         local r = ctx.records[i]
+        local already_bundled = (r.item_type == 1 and known_heroes[r.item_id]) or (r.item_type ~= 1 and known_souls[r.item_id])
         local ik = tostring(r.item_type) .. ":" .. tostring(r.item_id)
-        if not seen5[ik] then
+        if not already_bundled and not seen5[ik] then
           seen5[ik] = true
           local okC, conf = pcall(function() return L_ItemTplManager:getItemConfig(r.item_type, r.item_id) end)
           if okC and type(conf) == "table" then
