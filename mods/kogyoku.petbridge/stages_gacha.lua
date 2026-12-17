@@ -127,7 +127,7 @@ if ctx.type_idx > #ctx.types then
           local okC, conf = pcall(function() return L_ItemTplManager:getItemConfig(r.item_type, r.item_id) end)
           if okC and type(conf) == "table" then
             local q = tonumber(conf.quality)
-            if q ~= nil and math.floor(q) + 1 >= 5 then
+            if q ~= nil and math.floor(q) + 1 >= 4 then
               local path = ""
               if r.item_type == 1 then
                 path = tostring(conf.icon_small or conf.icon_mid or conf.icon or "")
@@ -136,7 +136,7 @@ if ctx.type_idx > #ctx.types then
                 -- 灵子优先使用带拍立得相框的 SoulEssenceS 小图标，与其他灵子图标风格保持一致
                 path = path:gsub("SoulEssenceB/", "SoulEssenceS/"):gsub("tex_icon_soulessenceb_", "tex_icon_soulessences_")
               end
-              if path ~= "" and #ctx.icon_jobs < 40 then
+              if path ~= "" and #ctx.icon_jobs < 80 then
                 local okJ, go, img = pcall(function()
                   local g = CS.UnityEngine.GameObject("__kogyoku_gacha_icon")
                   local im = g:AddComponent(typeof(limage_cls))
@@ -179,60 +179,75 @@ if ctx.type_idx > #ctx.types then
     if not all_ready and ctx.icon_ticks < 45 then
       return "more"
     end
-    -- 将已加载的 5★ Sprite 裁切并缩放为 96x96 PNG Base64，随后立即销毁所有临时节点
-    for i = 1, #ctx.icon_jobs do
-      local job = ctx.icon_jobs[i]
-      if job.sprite ~= nil then
-        pcall(function()
-          local tex = job.sprite.texture
-          if tex == nil then return end
-          local tw, th = tex.width, tex.height
-          if tw <= 0 or th <= 0 then return end
-          local rx, ry, rw, rh = 0, 0, tw, th
-          local okR, rect = pcall(function() return job.sprite.textureRect end)
-          if okR and rect ~= nil and rect.width > 0 and rect.height > 0 then
-            rx = math.floor(rect.x)
-            ry = math.floor(rect.y)
-            rw = math.floor(rect.width)
-            rh = math.floor(rect.height)
-          end
-          local prev = CS.UnityEngine.RenderTexture.active
-          local rt = CS.UnityEngine.RenderTexture.GetTemporary(tw, th, 0, CS.UnityEngine.RenderTextureFormat.ARGB32)
-          CS.UnityEngine.Graphics.Blit(tex, rt)
-          CS.UnityEngine.RenderTexture.active = rt
-          local fullTex = CS.UnityEngine.Texture2D(rw, rh, CS.UnityEngine.TextureFormat.RGBA32, false)
-          fullTex:ReadPixels(CS.UnityEngine.Rect(rx, ry, rw, rh), 0, 0)
-          fullTex:Apply()
-          CS.UnityEngine.RenderTexture.active = prev
-          CS.UnityEngine.RenderTexture.ReleaseTemporary(rt)
+    ctx.icon_phase = "encode"
+    ctx.icon_encode_idx = 1
+    return "more"
+  end
 
-          local rt2 = CS.UnityEngine.RenderTexture.GetTemporary(96, 96, 0, CS.UnityEngine.RenderTextureFormat.ARGB32)
-          CS.UnityEngine.Graphics.Blit(fullTex, rt2)
-          CS.UnityEngine.RenderTexture.active = rt2
-          local outTex = CS.UnityEngine.Texture2D(96, 96, CS.UnityEngine.TextureFormat.RGBA32, false)
-          outTex:ReadPixels(CS.UnityEngine.Rect(0, 0, 96, 96), 0, 0)
-          outTex:Apply()
-          CS.UnityEngine.RenderTexture.active = prev
-          CS.UnityEngine.RenderTexture.ReleaseTemporary(rt2)
-
-          local bytes = CS.UnityEngine.ImageConversion.EncodeToPNG(outTex)
-          CS.UnityEngine.Object.Destroy(fullTex)
-          CS.UnityEngine.Object.Destroy(outTex)
-          if bytes ~= nil then
-            local b64 = CS.System.Convert.ToBase64String(bytes)
-            if type(b64) == "string" and #b64 > 0 then
-              ctx.icon_png[job.key] = b64
-            end
-          end
-        end)
-      end
-      if job.go ~= nil then
-        pcall(function() CS.UnityEngine.Object.Destroy(job.go) end)
-      end
+  if ctx.icon_phase == "encode" then
+    -- 每帧仅编码 1 张 96x96 图标，严格控制在 AzurLuaHost 100ms 单帧预算内，避免掉帧或超时
+    local idx = ctx.icon_encode_idx or 1
+    if not ctx.icon_jobs or idx > #ctx.icon_jobs then
+      ctx.icon_jobs = nil
+      ctx.icon_phase = "done"
+      return "done"
     end
-    ctx.icon_jobs = nil
-    ctx.icon_phase = "done"
-    return "done"
+    local job = ctx.icon_jobs[idx]
+    ctx.icon_encode_idx = idx + 1
+    if job and job.sprite ~= nil then
+      pcall(function()
+        local tex = job.sprite.texture
+        if tex == nil then return end
+        local tw, th = tex.width, tex.height
+        if tw <= 0 or th <= 0 then return end
+        local rx, ry, rw, rh = 0, 0, tw, th
+        local okR, rect = pcall(function() return job.sprite.textureRect end)
+        if okR and rect ~= nil and rect.width > 0 and rect.height > 0 then
+          rx = math.floor(rect.x)
+          ry = math.floor(rect.y)
+          rw = math.floor(rect.width)
+          rh = math.floor(rect.height)
+        end
+        local prev = CS.UnityEngine.RenderTexture.active
+        local rt = CS.UnityEngine.RenderTexture.GetTemporary(tw, th, 0, CS.UnityEngine.RenderTextureFormat.ARGB32)
+        CS.UnityEngine.Graphics.Blit(tex, rt)
+        CS.UnityEngine.RenderTexture.active = rt
+        local fullTex = CS.UnityEngine.Texture2D(rw, rh, CS.UnityEngine.TextureFormat.RGBA32, false)
+        fullTex:ReadPixels(CS.UnityEngine.Rect(rx, ry, rw, rh), 0, 0)
+        fullTex:Apply()
+        CS.UnityEngine.RenderTexture.active = prev
+        CS.UnityEngine.RenderTexture.ReleaseTemporary(rt)
+
+        local rt2 = CS.UnityEngine.RenderTexture.GetTemporary(96, 96, 0, CS.UnityEngine.RenderTextureFormat.ARGB32)
+        CS.UnityEngine.Graphics.Blit(fullTex, rt2)
+        CS.UnityEngine.RenderTexture.active = rt2
+        local outTex = CS.UnityEngine.Texture2D(96, 96, CS.UnityEngine.TextureFormat.RGBA32, false)
+        outTex:ReadPixels(CS.UnityEngine.Rect(0, 0, 96, 96), 0, 0)
+        outTex:Apply()
+        CS.UnityEngine.RenderTexture.active = prev
+        CS.UnityEngine.RenderTexture.ReleaseTemporary(rt2)
+
+        local bytes = CS.UnityEngine.ImageConversion.EncodeToPNG(outTex)
+        CS.UnityEngine.Object.Destroy(fullTex)
+        CS.UnityEngine.Object.Destroy(outTex)
+        if bytes ~= nil then
+          local b64 = CS.System.Convert.ToBase64String(bytes)
+          if type(b64) == "string" and #b64 > 0 then
+            ctx.icon_png[job.key] = b64
+          end
+        end
+      end)
+    end
+    if job and job.go ~= nil then
+      pcall(function() CS.UnityEngine.Object.Destroy(job.go) end)
+      job.go = nil
+    end
+    if ctx.icon_encode_idx > #ctx.icon_jobs then
+      ctx.icon_jobs = nil
+      ctx.icon_phase = "done"
+      return "done"
+    end
+    return "more"
   end
 
   return "done"
