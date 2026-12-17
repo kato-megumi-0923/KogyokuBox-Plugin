@@ -1,6 +1,7 @@
 local stages = require("stages")
 local items = require("stages_items")
-local cleanup = [[package.loaded["__kogyoku_pet_plugin_ctx"] = nil package.loaded["__kogyoku_items_ctx"] = nil package.loaded["__kogyoku_collect_scope"] = nil package.loaded["__kogyoku_collect_owner"] = nil]]
+local gacha = require("stages_gacha")
+local cleanup = [[package.loaded["__kogyoku_pet_plugin_ctx"] = nil package.loaded["__kogyoku_items_ctx"] = nil package.loaded["__kogyoku_gacha_ctx"] = nil package.loaded["__kogyoku_collect_scope"] = nil package.loaded["__kogyoku_collect_owner"] = nil]]
 
 -- run executes one of the bundled collection stages on the runtime's game thread.
 -- session returns one opaque identity for the current ready world and character.
@@ -16,6 +17,9 @@ return function(run, session)
     items_init = items.init,
     items_batch = items.batch,
     items_finish = items.finish,
+    gacha_init = gacha.init,
+    gacha_step = gacha.step,
+    gacha_finish = gacha.finish,
   }
 
   local function finish(payload, err)
@@ -40,6 +44,11 @@ return function(run, session)
     return '{"protocol_version":1,"inventory":' .. status .. '}'
   end
 
+  local function combine_gacha_only(gacha_json)
+    local g = gacha_json:gsub("%s+$", "")
+    return '{"protocol_version":1,"gacha_export":' .. g .. '}'
+  end
+
   local collector = {}
 
   function collector.request(req_scope, callback)
@@ -50,8 +59,13 @@ return function(run, session)
     if done then return false, "已有同步请求正在执行" end
     local current = session()
     if not current then return false, "当前角色尚未进入大世界" end
-    scope = (req_scope == "pets") and "pets" or "full"
-    step, owner, done = "init", current, callback
+    if req_scope == "gacha" then
+      scope = "gacha"
+      step, owner, done = "gacha_init", current, callback
+    else
+      scope = (req_scope == "pets") and "pets" or "full"
+      step, owner, done = "init", current, callback
+    end
     return true
   end
 
@@ -133,6 +147,22 @@ return function(run, session)
         elseif type(result) == "string" and result:match("^%s*{") then
           pcall(run, cleanup)
           finish(combine(result))
+          return
+        end
+      elseif step == "gacha_init" and result == "ready" then
+        step = "gacha_step"
+        return
+      elseif step == "gacha_step" then
+        if result == "done" then
+          step = "gacha_finish"
+          return
+        elseif result == "more" then
+          return
+        end
+      elseif step == "gacha_finish" then
+        if type(result) == "string" and result:match("^%s*{") then
+          pcall(run, cleanup)
+          finish(combine_gacha_only(result))
           return
         end
       end

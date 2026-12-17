@@ -106,4 +106,32 @@ func TestRuntimeBridgeEncodesScopeByParity(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("client did not receive unchanged reply")
 	}
+
+	// 验证 gacha scope 编码为 3 的倍数（base=3 -> id=6）
+	gachaDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		gachaDone <- callBridge(t, bridge, "/v1/pets", token, `{"protocol_version":1,"command":"read_pets","scope":"gacha"}`)
+	}()
+	deadline = time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		claim = callBridge(t, bridge, "/v1/collector/next", token, "")
+		if claim.Code == http.StatusOK {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if claim == nil || claim.Code != http.StatusOK || claim.Body.String() != "{\"id\":6}\n" {
+		t.Fatalf("expected task id 6 for gacha scope, got %v %q", claim.Code, claim.Body.String())
+	}
+	if status := callBridge(t, bridge, "/v1/collector/result", token, `{"id":6,"protocol_version":1,"pets_export":{"protocol_version":1,"gacha_export":{"schema":1,"records":[]}}}`).Code; status != http.StatusNoContent {
+		t.Fatalf("gacha result returned %d", status)
+	}
+	select {
+	case result := <-gachaDone:
+		if result.Code != http.StatusOK || !strings.Contains(result.Body.String(), `"gacha_export"`) {
+			t.Fatalf("unexpected gacha reply: %d %s", result.Code, result.Body.String())
+		}
+	case <-time.After(time.Second):
+		t.Fatal("client did not receive gacha reply")
+	}
 }

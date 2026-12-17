@@ -79,9 +79,13 @@ func requestRuntimePetsWithScope(endpoint runtimeEndpoint, scope string) (json.R
 	req.Header.Set("Authorization", "Bearer "+endpoint.Token)
 	req.Header.Set("Content-Type", "application/json")
 	transport := &http.Transport{DisableKeepAlives: true}
+	timeout := 30 * time.Second
+	if scope == "gacha" {
+		timeout = 65 * time.Second
+	}
 	client := &http.Client{
 		Transport: transport,
-		Timeout:   30 * time.Second,
+		Timeout:   timeout,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse
 		},

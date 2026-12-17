@@ -80,12 +80,18 @@ func (b *runtimeBridge) read(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	// 用 task ID 的奇偶位编码采集范围，避免改动宿主 C++ DLL：
-	// 奇数 = 全量（full），偶数 = 仅奇波增量（pets）。
+	// 用 task ID 的 mod 3 余数编码采集范围，避免改动宿主 C++ DLL：
+	// 余 1 = 全量（full），余 2 = 仅奇波增量（pets），余 0 = 抽卡记录（gacha）。
+	base := b.nextID * 3
 	b.nextID++
-	id := b.nextID*2 - 1
-	if command.Scope == "pets" {
-		id++
+	var id uint64
+	switch command.Scope {
+	case "pets":
+		id = base + 2
+	case "gacha":
+		id = base + 3
+	default:
+		id = base + 1
 	}
 	task := &pendingRead{id: id, result: make(chan response, 1)}
 	b.pending = task
@@ -96,7 +102,11 @@ func (b *runtimeBridge) read(w http.ResponseWriter, r *http.Request) {
 		b.mu.Unlock()
 	}()
 
-	timer := time.NewTimer(25 * time.Second)
+	timeout := 25 * time.Second
+	if command.Scope == "gacha" {
+		timeout = 60 * time.Second
+	}
+	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
 	case result := <-task.result:

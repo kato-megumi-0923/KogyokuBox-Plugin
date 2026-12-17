@@ -23,6 +23,7 @@ type response struct {
 	ProtocolVersion int             `json:"protocol_version"`
 	PetsExport      json.RawMessage `json:"pets_export,omitempty"`
 	Inventory       json.RawMessage `json:"inventory,omitempty"`
+	GachaExport     json.RawMessage `json:"gacha_export,omitempty"`
 	Unchanged       bool            `json:"unchanged,omitempty"`
 	Error           string          `json:"error,omitempty"`
 	State           string          `json:"state,omitempty"`

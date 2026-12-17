@@ -18,7 +18,15 @@ return function(run, session, take, publish)
 
     local id = take()
     if not id then return end
-    local scope = (type(id) == "number" and id % 2 == 0) and "pets" or "full"
+    local scope = "full"
+    if type(id) == "number" then
+      local rem = id % 3
+      if rem == 2 then
+        scope = "pets"
+      elseif rem == 0 then
+        scope = "gacha"
+      end
+    end
     local accepted, err = collector.request(scope, function(snapshot, failure)
       active = false
       emit(id, snapshot, failure)
