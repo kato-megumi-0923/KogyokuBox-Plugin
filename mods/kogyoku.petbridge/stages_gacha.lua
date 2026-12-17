@@ -108,6 +108,131 @@ if type(ctx) ~= "table" then error("抽卡采集上下文丢失") end
 if C_GachaMgr == nil then error("抽卡模块不可用") end
 
 if ctx.type_idx > #ctx.types then
+  -- 5 大卡池历史拉取完毕后，顺手异步加载并导出本次涉及的 5★ 角色/灵子 96x96 原版图标
+  if not ctx.icon_phase then
+    ctx.icon_phase = "done"
+    ctx.icon_png = {}
+    ctx.icon_jobs = {}
+    ctx.icon_ticks = 0
+    local okCls, limage_cls = pcall(function()
+      return C_LImage or (CS.Lens and CS.Lens.Framework and CS.Lens.Framework.UI and CS.Lens.Framework.UI.LImage)
+    end)
+    if okCls and limage_cls ~= nil and type(L_ItemTplManager) == "table" and type(L_ItemTplManager.getItemConfig) == "function" then
+      local seen5 = {}
+      for i = 1, #ctx.records do
+        local r = ctx.records[i]
+        local ik = tostring(r.item_type) .. ":" .. tostring(r.item_id)
+        if not seen5[ik] then
+          seen5[ik] = true
+          local okC, conf = pcall(function() return L_ItemTplManager:getItemConfig(r.item_type, r.item_id) end)
+          if okC and type(conf) == "table" then
+            local q = tonumber(conf.quality)
+            if q ~= nil and math.floor(q) + 1 >= 5 then
+              local path = ""
+              if r.item_type == 1 then
+                path = tostring(conf.icon_small or conf.icon_mid or conf.icon or "")
+              else
+                path = tostring(conf.icon or "")
+              end
+              if path ~= "" and #ctx.icon_jobs < 40 then
+                local okJ, go, img = pcall(function()
+                  local g = CS.UnityEngine.GameObject("__kogyoku_gacha_icon")
+                  local im = g:AddComponent(typeof(limage_cls))
+                  im:LoadSprite(path)
+                  return g, im
+                end)
+                if okJ and go ~= nil and img ~= nil then
+                  ctx.icon_jobs[#ctx.icon_jobs + 1] = { key = ik, go = go, img = img }
+                elseif okJ and go ~= nil then
+                  pcall(function() CS.UnityEngine.Object.Destroy(go) end)
+                end
+              end
+            end
+          end
+        end
+      end
+      if #ctx.icon_jobs > 0 then
+        ctx.icon_phase = "wait"
+        return "more"
+      end
+    end
+    return "done"
+  end
+
+  if ctx.icon_phase == "wait" then
+    ctx.icon_ticks = (ctx.icon_ticks or 0) + 1
+    local all_ready = true
+    for i = 1, #ctx.icon_jobs do
+      local job = ctx.icon_jobs[i]
+      if not job.ready then
+        local okSp, sp = pcall(function() return job.img.sprite end)
+        if okSp and sp ~= nil then
+          job.ready = true
+          job.sprite = sp
+        else
+          all_ready = false
+        end
+      end
+    end
+    if not all_ready and ctx.icon_ticks < 45 then
+      return "more"
+    end
+    -- 将已加载的 5★ Sprite 裁切并缩放为 96x96 PNG Base64，随后立即销毁所有临时节点
+    for i = 1, #ctx.icon_jobs do
+      local job = ctx.icon_jobs[i]
+      if job.sprite ~= nil then
+        pcall(function()
+          local tex = job.sprite.texture
+          if tex == nil then return end
+          local tw, th = tex.width, tex.height
+          if tw <= 0 or th <= 0 then return end
+          local rx, ry, rw, rh = 0, 0, tw, th
+          local okR, rect = pcall(function() return job.sprite.textureRect end)
+          if okR and rect ~= nil and rect.width > 0 and rect.height > 0 then
+            rx = math.floor(rect.x)
+            ry = math.floor(rect.y)
+            rw = math.floor(rect.width)
+            rh = math.floor(rect.height)
+          end
+          local prev = CS.UnityEngine.RenderTexture.active
+          local rt = CS.UnityEngine.RenderTexture.GetTemporary(tw, th, 0, CS.UnityEngine.RenderTextureFormat.ARGB32)
+          CS.UnityEngine.Graphics.Blit(tex, rt)
+          CS.UnityEngine.RenderTexture.active = rt
+          local fullTex = CS.UnityEngine.Texture2D(rw, rh, CS.UnityEngine.TextureFormat.RGBA32, false)
+          fullTex:ReadPixels(CS.UnityEngine.Rect(rx, ry, rw, rh), 0, 0)
+          fullTex:Apply()
+          CS.UnityEngine.RenderTexture.active = prev
+          CS.UnityEngine.RenderTexture.ReleaseTemporary(rt)
+
+          local rt2 = CS.UnityEngine.RenderTexture.GetTemporary(96, 96, 0, CS.UnityEngine.RenderTextureFormat.ARGB32)
+          CS.UnityEngine.Graphics.Blit(fullTex, rt2)
+          CS.UnityEngine.RenderTexture.active = rt2
+          local outTex = CS.UnityEngine.Texture2D(96, 96, CS.UnityEngine.TextureFormat.RGBA32, false)
+          outTex:ReadPixels(CS.UnityEngine.Rect(0, 0, 96, 96), 0, 0)
+          outTex:Apply()
+          CS.UnityEngine.RenderTexture.active = prev
+          CS.UnityEngine.RenderTexture.ReleaseTemporary(rt2)
+
+          local bytes = CS.UnityEngine.ImageConversion.EncodeToPNG(outTex)
+          CS.UnityEngine.Object.Destroy(fullTex)
+          CS.UnityEngine.Object.Destroy(outTex)
+          if bytes ~= nil then
+            local b64 = CS.System.Convert.ToBase64String(bytes)
+            if type(b64) == "string" and #b64 > 0 then
+              ctx.icon_png[job.key] = b64
+            end
+          end
+        end)
+      end
+      if job.go ~= nil then
+        pcall(function() CS.UnityEngine.Object.Destroy(job.go) end)
+      end
+    end
+    ctx.icon_jobs = nil
+    ctx.icon_phase = "done"
+    return "done"
+  end
+
   return "done"
 end
 
@@ -248,9 +373,6 @@ ctx.cursor = 0
 ctx.cursor_is_first = true
 ctx.phase = "cooldown"
 ctx.cooldown_ticks = 10
-if ctx.type_idx > #ctx.types then
-  return "done"
-end
 return "more"
 ]=],
 
@@ -320,7 +442,11 @@ if type(L_ItemTplManager) == "table" and type(L_ItemTplManager.getItemConfig) ==
       if name ~= "" and q ~= nil then
         local stars = math.floor(q) + 1
         local kind = (entry.item_type == 1) and "hero" or "soul"
-        mparts[#mparts + 1] = json_str(entry.key) .. ':{"name":' .. json_str(name) .. ',"stars":' .. tostring(stars) .. ',"kind":' .. json_str(kind) .. '}'
+        local icon_field = ""
+        if type(ctx.icon_png) == "table" and type(ctx.icon_png[entry.key]) == "string" and ctx.icon_png[entry.key] ~= "" then
+          icon_field = ',"icon_png":' .. json_str(ctx.icon_png[entry.key])
+        end
+        mparts[#mparts + 1] = json_str(entry.key) .. ':{"name":' .. json_str(name) .. ',"stars":' .. tostring(stars) .. ',"kind":' .. json_str(kind) .. icon_field .. '}'
       end
     end
   end
