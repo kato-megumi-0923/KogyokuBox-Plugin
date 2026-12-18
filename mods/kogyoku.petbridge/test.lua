@@ -306,7 +306,7 @@ local classified = assert(load(items.finish))()
 assert(classified:find('"tree_count":%s*1'), "只应采到 1 棵果树")
 assert(classified:find('"crop_count":%s*2'), "应采到 2 块农田作物")
 assert(classified:find('"guid":%s*3'), "应采到带 homeBuildCropTreeData 的树")
-assert(classified:find('"farmlands":%s*{%s*"normal":%s*1,%s*"fertile":%s*1%s*}'), "良田不能被算成树")
+assert(classified:find('"farmlands":%s*{%s*"normal":%s*1,%s*"fertile":%s*1,%s*"fertile_total":%s*2,%s*"tree_plots":%s*1%s*}'), "良田不能被算成树")
 assert(classified:find('"harvest_count":%s*18'), "树的收获数量应取 dna 掉落")
 L_HomeStore = nil
 

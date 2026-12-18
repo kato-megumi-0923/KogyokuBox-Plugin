@@ -8,11 +8,13 @@ local ctx = {
   by_id = {},
   seeds = {},
   seed_by_id = {},
+  seed_order = {},
   buildings = {},
   trees = {},          -- 已种植果树（crop.field_type == 3）
   crops = {},          -- 已种植农田作物（旱田 / 良田）
   farm_normal = 0,
   farm_fertile = 0,
+  crop_setting_mask = -1,
   player_name = "",
   player_uid = "",
   player_lv = 0,
@@ -267,6 +269,13 @@ end
 if type(L_HomeStore) == "table" then
   local okCs, cs = pcall(function() return L_HomeStore:getCsHomeStore() end)
   if okCs and cs ~= nil then
+    local okCM, cm = pcall(function() return cs.cropModule end)
+    if okCM and cm ~= nil then
+      local okMask, mask = pcall(function() return cm.homeCropSetting end)
+      if okMask and type(mask) == "number" and mask >= 0 then
+        ctx.crop_setting_mask = math.floor(mask)
+      end
+    end
     local okBuilds, dict = pcall(function() return cs:GetBuildDatas() end)
     if okBuilds and dict ~= nil then
       local okEnum, e = pcall(function() return dict:GetEnumerator() end)
@@ -313,6 +322,10 @@ if type(L_HomeStore) == "table" then
                     local sid, snum = read_common_item(ci)
                     if sid > 0 and snum > 0 then
                       add_item(sid, snum, "seed")
+                      if not ctx.seed_by_id[sid] then
+                        ctx.seed_order = ctx.seed_order or {}
+                        ctx.seed_order[#ctx.seed_order + 1] = sid
+                      end
                       ctx.seed_by_id[sid] = (ctx.seed_by_id[sid] or 0) + snum
                     end
                   end
@@ -876,13 +889,18 @@ elseif det_state.json == nil then
 end
 
 local seeds = {}
-for id, count in pairs(ctx.seed_by_id) do
+local seed_seen = {}
+local function append_seed_slot(id)
+  local count = ctx.seed_by_id[id]
+  if not count or count <= 0 or seed_seen[id] then return end
+  seed_seen[id] = true
   local meta
   for _, rec in ipairs(ctx.items) do
     if rec.id == id then meta = rec; break end
   end
   seeds[#seeds + 1] = {
     id = id,
+    slot = #seeds + 1,
     name = meta and meta.name or "",
     count = count,
     bag_type = meta and meta.bag_type or 0,
@@ -890,7 +908,18 @@ for id, count in pairs(ctx.seed_by_id) do
     rarity = meta and meta.rarity or 0,
   }
 end
-table.sort(seeds, function(a, b) return a.id < b.id end)
+-- 优先按游戏内 b.auto.seeds 的真实槽位顺序输出，保证与游戏种子仓库顺序完全一致。
+for _, id in ipairs(ctx.seed_order or {}) do
+  append_seed_slot(id)
+end
+local extra_ids = {}
+for id, _ in pairs(ctx.seed_by_id) do
+  if not seed_seen[id] then extra_ids[#extra_ids + 1] = id end
+end
+table.sort(extra_ids)
+for _, id in ipairs(extra_ids) do
+  append_seed_slot(id)
+end
 
 -- 果树：名称优先取首个果实，其次种子名（去掉「种子」后缀）。
 local function item_name(id)
@@ -970,6 +999,20 @@ local function seed_crop_name(seed_id)
   return read_tpl_name(tpl, row)
 end
 
+local function seed_plot_count(seed_id)
+  if seed_id <= 0 or type(ctx.seed_tpl) ~= "table" then return 1 end
+  local okRow, row = pcall(ctx.seed_tpl.getTplById, ctx.seed_tpl, seed_id)
+  if not okRow or type(row) ~= "table" then return 1 end
+  local okSz, sz = pcall(function() return row.homeItemSize end)
+  if okSz and type(sz) == "table" then
+    local w, h = tonumber(sz[1]) or 0, tonumber(sz[2]) or 0
+    if w >= 2 and h >= 2 then
+      return math.max(1, math.floor((w / 2) * (h / 2) + 0.5))
+    end
+  end
+  return 1
+end
+
 local function build_planted_entries(rawList, isTree)
   local res = {}
   for _, entry in ipairs(rawList or {}) do
@@ -997,6 +1040,7 @@ local function build_planted_entries(rawList, isTree)
       name = name,
       star = entry.star,
       star_exp = entry.star_exp,
+      plot_count = isTree and seed_plot_count(entry.seed_id) or 1,
       state = entry.state,
       state_start_time = entry.state_start_time,
       state_finish_time = entry.state_finish_time,
@@ -1057,8 +1101,8 @@ for i = 1, #seeds do
   local sw = seeds[i]
   local comma = (i < #seeds) and "," or ""
   out[#out + 1] = string.format(
-    '    {"id": %d, "name": %s, "count": %d, "bag_type": %d, "item_type": %d, "rarity": %d}%s',
-    sw.id, json_str(sw.name), sw.count, sw.bag_type, sw.item_type, sw.rarity, comma)
+    '    {"id": %d, "slot": %d, "name": %s, "count": %d, "bag_type": %d, "item_type": %d, "rarity": %d}%s',
+    sw.id, sw.slot or i, json_str(sw.name), sw.count, sw.bag_type, sw.item_type, sw.rarity, comma)
 end
 out[#out + 1] = "  ],"
 out[#out + 1] = '  "home_buildings": ['
@@ -1069,7 +1113,32 @@ for i = 1, #ctx.buildings do
     b.id, b.total, b.used, b.available, comma)
 end
 out[#out + 1] = "  ],"
-out[#out + 1] = '  "farmlands": {"normal": ' .. ctx.farm_normal .. ', "fertile": ' .. ctx.farm_fertile .. '},'
+-- 2×2 等大型果树仅主格挂有 homeBuildCropTreeData，其余 (plot_count - 1) 块副格在遍历中被计入了 ctx.farm_fertile，
+-- 这里按种子表 homeItemSize 扣除副格，使 farmlands.fertile 为真正可用于种作物的良田数，并输出 fertile_total / tree_plots。
+local tree_fertile_primary, tree_fertile_plots, tree_fertile_extra = 0, 0, 0
+for _, t in ipairs(trees) do
+  local pc = tonumber(t.plot_count) or 1
+  if t.build_id == 20331 or t.build_id == 0 then
+    tree_fertile_primary = tree_fertile_primary + 1
+    tree_fertile_plots = tree_fertile_plots + pc
+    if pc > 1 then
+      tree_fertile_extra = tree_fertile_extra + (pc - 1)
+    end
+  end
+end
+local usable_fertile = math.max(0, ctx.farm_fertile - tree_fertile_extra)
+local total_fertile = ctx.farm_fertile + tree_fertile_primary
+if type(ctx.crop_setting_mask) == "number" and ctx.crop_setting_mask >= 0 then
+  -- EHomeCorpSetting: CHOOSE_MORE_STARS_SEED_TO_PLANT = 4
+  local prefer_high = (math.floor(ctx.crop_setting_mask / 4) % 2) == 1
+  out[#out + 1] = string.format(
+    '  "farmlands": {"normal": %d, "fertile": %d, "fertile_total": %d, "tree_plots": %d, "crop_setting_mask": %d, "prefer_high_star": %s},',
+    ctx.farm_normal, usable_fertile, total_fertile, tree_fertile_plots, ctx.crop_setting_mask, prefer_high and "true" or "false")
+else
+  out[#out + 1] = string.format(
+    '  "farmlands": {"normal": %d, "fertile": %d, "fertile_total": %d, "tree_plots": %d},',
+    ctx.farm_normal, usable_fertile, total_fertile, tree_fertile_plots)
+end
 local function append_planted_json(out, fieldCount, fieldList, list)
   out[#out + 1] = '  "' .. fieldCount .. '": ' .. #list .. ","
   out[#out + 1] = '  "' .. fieldList .. '": ['
@@ -1077,8 +1146,8 @@ local function append_planted_json(out, fieldCount, fieldList, list)
     local t = list[i]
     local comma = (i < #list) and "," or ""
     out[#out + 1] = string.format(
-      '    {"guid": %d, "build_id": %d, "seed_id": %d, "name": %s, "star": %d, "star_exp": %d, "state": %d, "state_start_time": %d, "state_finish_time": %d, "water_num": %d, "water_max": %d, "harvest_count": %d, "harvest": %s}%s',
-      t.guid, t.build_id, t.seed_id, json_str(t.name or ""), t.star or 1, t.star_exp or 0,
+      '    {"guid": %d, "build_id": %d, "seed_id": %d, "name": %s, "star": %d, "star_exp": %d, "plot_count": %d, "state": %d, "state_start_time": %d, "state_finish_time": %d, "water_num": %d, "water_max": %d, "harvest_count": %d, "harvest": %s}%s',
+      t.guid, t.build_id, t.seed_id, json_str(t.name or ""), t.star or 1, t.star_exp or 0, t.plot_count or 1,
       t.state or 0, t.state_start_time or 0, t.state_finish_time or 0, t.water_num or 0, t.water_max or 0,
       t.harvest_count or 0, json_val(t.harvest or {}), comma)
   end
