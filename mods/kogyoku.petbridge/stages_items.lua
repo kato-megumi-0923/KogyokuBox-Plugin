@@ -21,6 +21,7 @@ local ctx = {
   home_lv = 0,
   stamina = nil,
   weekly = nil,
+  market = nil,
   droplet_expire_at = 0,
   chunk = 10,
   accessories = {},       -- 装备位：guid / id / quality / level
@@ -276,6 +277,128 @@ if type(L_HomeStore) == "table" then
         ctx.crop_setting_mask = math.floor(mask)
       end
     end
+    -- 采集今日集市行情与明日预告（ExchangeModule._exchangeInfoData）
+    pcall(function()
+      local ex = cs.ExchangeModule
+      if ex == nil then return end
+      local bf = CS.System.Reflection.BindingFlags.Public | CS.System.Reflection.BindingFlags.NonPublic | CS.System.Reflection.BindingFlags.Instance
+      local exTyp = ex:GetType()
+      local fInfo = exTyp:GetField("_exchangeInfoData", bf)
+      local info = fInfo and fInfo:GetValue(ex) or nil
+      if info == nil then return end
+      local tagTbl = CS.Azur.Gameplay.Table.TDHomeExchangeTagTable
+      local evTbl = CS.Azur.Gameplay.Table.TDHomeExchangeEventTable
+      local itemTbl = CS.Azur.Gameplay.Table.TDHomeExchangeItemTable
+
+      local function resolve_tag_list(tagList)
+        local names, seen = {}, {}
+        if tagList == nil or tagTbl == nil then return names end
+        local okCnt, cnt = pcall(function() return tagList.Count or tagList.Length or 0 end)
+        if not okCnt or type(cnt) ~= "number" then return names end
+        for i = 0, cnt - 1 do
+          local okId, tid = pcall(function() return tagList[i] end)
+          if okId and type(tid) == "number" and tid > 0 then
+            local okTd, td = pcall(function() return tagTbl.GetData(tid) end)
+            if okTd and td ~= nil and td.tagName ~= nil then
+              local okS, s = pcall(function() return td.tagName:ToString() end)
+              if okS and type(s) == "string" and s ~= "" and not seen[s] then
+                seen[s] = true
+                names[#names + 1] = s
+              end
+            end
+          end
+        end
+        return names
+      end
+
+      local nowEvId = tonumber(info.NowEventId) or 0
+      local nextEvId = tonumber(info.NextEventId) or 0
+      local todayTags = resolve_tag_list(info.riseTags)
+      if #todayTags == 0 and nowEvId > 0 and evTbl ~= nil then
+        local okEv, ev = pcall(function() return evTbl.GetData(nowEvId) end)
+        if okEv and ev ~= nil then
+          todayTags = resolve_tag_list(ev.priceIncreaseTag)
+        end
+      end
+      local tomorrowTags = {}
+      if nextEvId > 0 and evTbl ~= nil then
+        local okEv, ev = pcall(function() return evTbl.GetData(nextEvId) end)
+        if okEv and ev ~= nil then
+          tomorrowTags = resolve_tag_list(ev.priceIncreaseTag)
+        end
+      end
+
+      local itemPrices = {}
+      local itemPercents = {}
+      local pctCounts = {}
+      local pinfos = info.priceInfos
+      if pinfos ~= nil and itemTbl ~= nil then
+        local okCnt, cnt = pcall(function() return pinfos.Count or 0 end)
+        if okCnt and type(cnt) == "number" then
+          for i = 0, cnt - 1 do
+            local okPi, pi = pcall(function() return pinfos[i] end)
+            if okPi and pi ~= nil then
+              local objId = tonumber(pi.objId) or 0
+              local pct = tonumber(pi.priceChangePercent) or 0
+              if objId > 0 and pct ~= 0 then
+                local okIt, it = pcall(function() return itemTbl.GetData(objId) end)
+                if okIt and it ~= nil then
+                  local itemId = tonumber(it.itemId) or 0
+                  local basePrice = tonumber(it.price) or 0
+                  if itemId > 0 then
+                    local key = tostring(math.floor(itemId))
+                    local ipct = math.floor(pct + 0.5)
+                    itemPercents[key] = ipct
+                    if basePrice > 0 then
+                      itemPrices[key] = math.floor(basePrice * (100 + pct) / 100 + 0.5)
+                    end
+                    if ipct > 0 then
+                      pctCounts[ipct] = (pctCounts[ipct] or 0) + 1
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+
+      local bestPct, bestCnt = 0, 0
+      for p, c in pairs(pctCounts) do
+        if c > bestCnt or (c == bestCnt and p > bestPct) then
+          bestPct, bestCnt = p, c
+        end
+      end
+      local defaultMult = 1.35
+      if bestPct > 0 then
+        defaultMult = 1.0 + bestPct / 100.0
+      end
+
+      local refreshSec = 14400
+      local fRef = exTyp:GetField("dayRefreshSecond", bf)
+      if fRef ~= nil then
+        local okR, rv = pcall(function() return fRef:GetValue(ex) end)
+        if okR and type(rv) == "number" and rv >= 0 and rv < 86400 then
+          refreshSec = math.floor(rv)
+        end
+      end
+      local nowTs = math.floor(os.time())
+      local marketDate = os.date("%Y-%m-%d", nowTs - refreshSec)
+
+      if #todayTags > 0 or #tomorrowTags > 0 or next(itemPrices) ~= nil then
+        ctx.market = {
+          date = marketDate,
+          now_event_id = math.floor(nowEvId),
+          next_event_id = math.floor(nextEvId),
+          today_tags = todayTags,
+          tomorrow_tags = tomorrowTags,
+          default_mult = defaultMult,
+          item_prices = itemPrices,
+          item_percents = itemPercents,
+          collected_at = nowTs,
+        }
+      end
+    end)
     local okBuilds, dict = pcall(function() return cs:GetBuildDatas() end)
     if okBuilds and dict ~= nil then
       local okEnum, e = pcall(function() return dict:GetEnumerator() end)
@@ -1138,6 +1261,15 @@ else
   out[#out + 1] = string.format(
     '  "farmlands": {"normal": %d, "fertile": %d, "fertile_total": %d, "tree_plots": %d},',
     ctx.farm_normal, usable_fertile, total_fertile, tree_fertile_plots)
+end
+if type(ctx.market) == "table" then
+  local m = ctx.market
+  out[#out + 1] = string.format(
+    '  "market": {"date": %s, "now_event_id": %d, "next_event_id": %d, "today_tags": %s, "tomorrow_tags": %s, "default_mult": %.4f, "item_prices": %s, "item_percents": %s, "collected_at": %d},',
+    json_str(m.date or ""), m.now_event_id or 0, m.next_event_id or 0,
+    json_val(m.today_tags or {}), json_val(m.tomorrow_tags or {}),
+    m.default_mult or 1.35, json_val(m.item_prices or {}), json_val(m.item_percents or {}),
+    m.collected_at or 0)
 end
 local function append_planted_json(out, fieldCount, fieldList, list)
   out[#out + 1] = '  "' .. fieldCount .. '": ' .. #list .. ","
