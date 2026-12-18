@@ -96,6 +96,17 @@ if C_BagMgr ~= nil then
   end
 end
 
+-- 1.2 元素微粒（700~708）在游戏里是货币，不在普通背包字典中，单独按货币读取并以道具记录输出。
+if type(L_PlayerStore) == "table" then
+  for pid = 700, 708 do
+    local okP, pnum = pcall(function() return L_PlayerStore:getCurrencyNum(pid) end)
+    if okP and type(pnum) == "number" and pnum > 0 then
+      add_item(pid, math.floor(pnum), "bag")
+      if ctx.by_id[pid] then ctx.by_id[pid].is_currency = true end
+    end
+  end
+end
+
 -- 1.5 任务道具背包（C_BagMgr:GetTaskPropDataList）
 local function add_task_item(id, count)
   id = tonumber(id) or 0
@@ -737,10 +748,32 @@ for i = ctx.done + 1, last do
     rec.name, rec.bag_type, rec.item_type, rec.rarity = "", 0, 0, 0
     local det = nil
     local okRow, row = false, nil
-    if common ~= nil and not rec.is_task then
+    if common ~= nil and not rec.is_task and not rec.is_currency then
       okRow, row = pcall(common.getTplById, common, rec.id)
     end
-    if okRow and row ~= nil then
+    if rec.is_currency then
+      local okCT, ctpl = pcall(function() return L_GameTpl:getCurrencyTpl() end)
+      if okCT and ctpl ~= nil then
+        local okCR, crow = pcall(ctpl.getTplById, ctpl, rec.id)
+        if okCR and crow ~= nil then
+          local okN, nm = pcall(function() return ctpl:getName(crow) end)
+          if okN and type(nm) == "string" then rec.name = nm end
+          local function ctext(getter, key)
+            local okG, g = pcall(function() return ctpl[getter](ctpl, crow) end)
+            if okG and type(g) == "string" and g ~= "" then return g end
+            return lang_text(pick(crow, key))
+          end
+          det = {
+            name = rec.name,
+            desc = ctext("getDesc", "desc"),
+            special_desc = ctext("getSpecialDesc", "specialDesc"),
+            icon = lang_text(pick(crow, "icon")),
+            sub_type = 0,
+          }
+          ctx.details[tostring(rec.id)] = det
+        end
+      end
+    elseif okRow and row ~= nil then
       local okName, name = pcall(function() return common:getName(row) end)
       if okName and type(name) == "string" then rec.name = name end
       local okBag, bagType = pcall(function() return common:getBagType(row) end)
