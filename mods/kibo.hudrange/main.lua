@@ -173,7 +173,21 @@ local function hud_target_positions(g, manager)
         if okp and pos then
           local x, y, z = read_vec3(g, pos)
           if x and (x ~= 0 or y ~= 0 or z ~= 0) then
-            map[wid] = { x = x, y = y, z = z }
+            local cid = 0
+            local okeh, eh = pcall(g.get, t, "EntityHandle")
+            if okeh and eh then
+              local oken, ent = pcall(g.get, eh, "<entity>k__BackingField")
+              if oken and ent then
+                local okdt, dt = pcall(g.get, ent, "data")
+                if okdt and dt then
+                  local okci, c = pcall(g.invoke, dt, "get_configId", {})
+                  if okci and type(c) == "number" and c > 0 then
+                    cid = c
+                  end
+                end
+              end
+            end
+            map[wid] = { x = x, y = y, z = z, cid = cid }
           end
         end
       end
@@ -199,27 +213,39 @@ end
 local function clean_lang_name(raw)
   if raw == nil then return nil end
   local s = tostring(raw):gsub(":%s*%-?%d+%s*$", ""):gsub("^%s*(.-)%s*$", "%1")
-  if s == "" or s == "nil" or s:sub(1, 1) == ":" then
+  if s == "" or s == "nil" or s:sub(1, 1) == ":" or s:match("^%d+$") then
     return nil
   end
   return s
 end
 
-local function lookup_enemy_name(g, wid, oid, sd)
-  if not oid or oid <= 0 then return nil end
+-- 返回 name, exact：
+-- 1. 优先读运行时已加载实体（SpecialMonsterHudManager.EntityHandle 或 EnemyGroupMgr.EnemyGroupUnit），100% 精准；
+-- 2. 远距离未进 AOI 时按 spawner.objectType 区分固定组(50 -> TDWorldEnemyGroupTable)与随机组(51 -> TDWorldEnemyGroupRandomTable)，
+--    严禁把 RandomEnemies(51) 的 expandId 误当成 TDWorldEnemyGroupTable ID（否则 4001 会撞车小芽狐）；
+-- 3. 远距离随机池有多种候选怪时标记 exact=false，待玩家走近进 AOI 后自动升级为精准名称。
+local function lookup_enemy_name(g, wid, oid, sd, tip_cid)
+  if not oid or oid <= 0 then return nil, false end
   lua_mgr_type = lua_mgr_type or g.find("Lens.Framework.Managers", "LuaManager")
-  if not lua_mgr_type then return nil end
+  if not lua_mgr_type then return nil, false end
   local ok_started, started = pcall(g.invoke, lua_mgr_type, "IsLuaStarted", {})
-  if not ok_started or started ~= true then return nil end
+  if not ok_started or started ~= true then return nil, false end
   local sidx = (sd and number_at(g, sd, "<SpecialIndex>k__BackingField")) or 0
   local code = string.format([[
-    local wid, oid, sidx = %d, %d, %d
+    local wid, oid, sidx, tip_cid = %d, %d, %d, %d
     local T = CS.Azur.Gameplay.Table
+    local AW = CS.Lens.Gameplay.Modules.Azur.AzurWorld
     local function clean(v)
       if v == nil then return nil end
       local s = tostring(v):gsub(":%%s*%%-?%%d+%%s*$", ""):gsub("^%%s*(.-)%%s*$", "%%1")
-      if s == "" or s == "nil" or s:sub(1, 1) == ":" then return nil end
+      if s == "" or s == "nil" or s:sub(1, 1) == ":" or s:match("^%%d+$") then return nil end
       return s
+    end
+    local function name_from_enemy_id(eid)
+      if not eid or eid <= 0 then return nil end
+      local oke, en = pcall(function() return T.TDEnemyTable.GetData(eid) end)
+      if oke and en then return clean(en.name) end
+      return nil
     end
     local function name_from_group(gid)
       if not gid or gid <= 0 then return nil end
@@ -239,15 +265,35 @@ local function lookup_enemy_name(g, wid, oid, sd)
           if oki and type(v) == "number" then eid = v end
         end
       end
-      if eid > 0 then
-        local oke, en = pcall(function() return T.TDEnemyTable.GetData(eid) end)
-        if oke and en then return clean(en.name) end
-      end
-      return nil
+      return name_from_enemy_id(eid)
     end
 
+    -- 1A. 优先读取 HUD 指引已绑定的真实实体 configId（近距离进 AOI 后最准）
+    if tip_cid > 0 then
+      local nm = name_from_enemy_id(tip_cid)
+      if nm then return "E:" .. nm end
+    end
+
+    -- 1B. 其次读取已创建的运行时 EnemyGroupUnit（随机池此时已确定真实 GroupID）
+    local oku, unitName = pcall(function()
+      local egm = AW.EnemyGroupMgr
+      local units = egm and egm:GetAllCreateEnemyGroupUnits()
+      if not units then return nil end
+      local en = units:GetEnumerator()
+      while en:MoveNext() do
+        local u = en.Current
+        if u and u.ObjID == oid and u.GroupID and u.GroupID > 0 then
+          local nm = name_from_group(u.GroupID)
+          if nm then return nm end
+        end
+      end
+      return nil
+    end)
+    if oku and unitName then return "E:" .. unitName end
+
+    -- 2. 远距离未进 AOI 时查静态配置表
     local sid, expandId = 0, 0
-    local ok1, svc = pcall(function() return CS.Lens.Gameplay.Modules.Azur.AzurWorld.service.map end)
+    local ok1, svc = pcall(function() return AW.service.map end)
     if ok1 and svc then
       local okd, d = pcall(function() return svc:GetDynamicData(oid) end)
       if okd and d then
@@ -274,57 +320,100 @@ local function lookup_enemy_name(g, wid, oid, sd)
       end
     end
 
-    -- 通用刷怪点（如 spawnerId=99010）会把具体怪物组写在 TDWorldmap.expandId 上，优先查 expandId。
+    local sp, objType = nil, 0
+    if sid > 0 then
+      local oksp, spRow = pcall(function() return T.TDWorldSpawnerTable.GetData(sid) end)
+      if oksp and spRow then
+        sp = spRow
+        objType = tonumber(sp.objectType) or 0
+      end
+    end
+
+    -- objectType=51 为 RandomEnemies：expandId 指向 TDWorldEnemyGroupRandomTable，而非 TDWorldEnemyGroupTable
+    if objType == 51 then
+      if expandId > 0 and type(L_GameTpl) == "table" then
+        local okrt, rt = pcall(function() return L_GameTpl:getWorldEnemyGroupRandomTpl() end)
+        local okrr, rrow = okrt and rt and pcall(function() return rt:getTplById(expandId) end)
+        if okrr and rrow and type(rrow.enemyGroupRandom) == "table" then
+          local cands, seen = {}, {}
+          for k, item in pairs(rrow.enemyGroupRandom) do
+            local gid = 0
+            if type(item) == "string" then
+              gid = tonumber(item:match("^%%s*(%%d+)")) or 0
+            elseif type(item) == "table" then
+              gid = tonumber(item[1]) or 0
+            elseif type(k) == "number" and k %% 2 == 1 then
+              gid = tonumber(item) or 0
+            end
+            local nm = name_from_group(gid)
+            if nm and not seen[nm] then
+              seen[nm] = true
+              cands[#cands + 1] = nm
+            end
+          end
+          if #cands == 1 then return "E:" .. cands[1] end
+          if #cands == 2 then return "R:" .. cands[1] .. "/" .. cands[2] end
+        end
+      end
+      return ""
+    end
+
+    -- 通用固定刷怪点（如 objectType=50, spawnerId=99010）会把具体怪物组写在 TDWorldmap.expandId 上
     if expandId > 0 then
       local nm = name_from_group(expandId)
-      if nm then return nm end
+      if nm then return "E:" .. nm end
     end
-    if sid <= 0 then return "" end
-    local oksp, sp = pcall(function() return T.TDWorldSpawnerTable.GetData(sid) end)
-    if not oksp or not sp then return "" end
+    if not sp or objType == 50 then return "" end
     local spName = clean(sp.name)
     local resId = tonumber(sp.resourceId) or 0
     if resId > 0 then
       local nm = name_from_group(resId)
-      if nm then return nm end
+      if nm then return "E:" .. nm end
     end
-    if spName then return spName end
+    if spName then return "E:" .. spName end
     if resId > 0 then
-      local oke, en = pcall(function() return T.TDEnemyTable.GetData(resId) end)
-      if oke and en then
-        local nm = clean(en.name)
-        if nm then return nm end
-      end
+      local nm = name_from_enemy_id(resId)
+      if nm then return "E:" .. nm end
     end
     return ""
-  ]], wid or 0, oid, sidx)
+  ]], wid or 0, oid, sidx, tip_cid or 0)
   local okr, arr = pcall(g.invoke, lua_mgr_type, "DoString", { "System.String" }, code)
-  if not okr or not arr then return nil end
+  if not okr or not arr then return nil, false end
   local okv, val = pcall(g.invoke, arr, "GetValue", { "System.Int32" }, 0)
-  if not okv or type(val) ~= "string" then return nil end
-  return clean_lang_name(val)
+  if not okv or type(val) ~= "string" or val == "" then return nil, false end
+  local exact = true
+  if val:sub(1, 2) == "E:" then
+    val = val:sub(3)
+    exact = true
+  elseif val:sub(1, 2) == "R:" then
+    val = val:sub(3)
+    exact = false
+  end
+  local cleaned = clean_lang_name(val)
+  return cleaned, (cleaned ~= nil and exact)
 end
 
-local function lookup_server_kind(g, world_cls, wid, oid)
+local function lookup_server_kind(g, world_cls, wid, oid, tip_cid)
   local oks, svc = pcall(g.invoke, world_cls, "get_service", {})
-  if not oks or not svc then return nil, nil end
+  if not oks or not svc then return nil, nil, false end
   local okm, map_svc = pcall(g.get, svc, "map")
-  if not okm or not map_svc then return nil, nil end
+  if not okm or not map_svc then return nil, nil, false end
   local oksm, srv = pcall(g.get, map_svc, "m_Server")
-  if not oksm or not srv then return nil, nil end
+  if not oksm or not srv then return nil, nil, false end
   local okd, dict = pcall(g.get, srv, "m_ObjectServerDatas")
-  if not okd or not dict then return nil, nil end
+  if not okd or not dict then return nil, nil, false end
   local oki, obj = pcall(g.invoke, dict, "get_Item", { "System.Int32" }, oid)
-  if not oki or not obj then return nil, nil end
+  if not oki or not obj then return nil, nil, false end
   local oksd, sd = pcall(g.get, obj, "_syncData")
-  if not oksd or not sd then return nil, nil end
+  if not oksd or not sd then return nil, nil, false end
   local st = number_at(g, sd, "<SpecialType>k__BackingField") or 0
   local sv = number_at(g, sd, "<SpecialValue>k__BackingField") or 0
   local ci = number_at(g, sd, "<ColorfulId>k__BackingField") or 0
   if st ~= 0 or sv ~= 0 or ci ~= 0 then
-    return special_kind_label(st, ci), lookup_enemy_name(g, wid, oid, sd)
+    local name, exact = lookup_enemy_name(g, wid, oid, sd, tip_cid)
+    return special_kind_label(st, ci), name, exact
   end
-  return nil, nil
+  return nil, nil, false
 end
 
 -- 每 0.25s 捕获一次 SpecialMonsterHudManager.m_MainScreenTipsTargets 的瞬时坐标，
@@ -354,12 +443,12 @@ local function capture_hud_targets(ctx, g, manager, world_cls)
       if entry then
         entry.x, entry.y, entry.z = pos.x, pos.y, pos.z
       else
-        local kind, name = lookup_server_kind(g, world_cls, wid, oid)
+        local kind, name, exact = lookup_server_kind(g, world_cls, wid, oid, pos.cid)
         if kind then
-          known[oid] = { id = oid, kind = kind, name = name, name_ver = 3, x = pos.x, y = pos.y, z = pos.z }
+          known[oid] = { id = oid, kind = kind, name = name, name_ver = 4, name_exact = exact, x = pos.x, y = pos.y, z = pos.z }
           added = true
           if ctx and ctx.log then
-            ctx.log(string.format("cached HUD target world=%d oid=%s kind=%s name=%s pos=(%.1f,%.1f,%.1f)", wid, tostring(oid), kind, tostring(name or ""), pos.x, pos.y, pos.z))
+            ctx.log(string.format("cached HUD target world=%d oid=%s kind=%s name=%s exact=%s pos=(%.1f,%.1f,%.1f)", wid, tostring(oid), kind, tostring(name or ""), tostring(exact), pos.x, pos.y, pos.z))
           end
         end
       end
@@ -413,11 +502,11 @@ local function scan_server_specials(ctx, g, manager, world_cls)
       if entry then
         entry.x, entry.y, entry.z = pos.x, pos.y, pos.z
       else
-        local kind, name = lookup_server_kind(g, world_cls, wid, oid)
+        local kind, name, exact = lookup_server_kind(g, world_cls, wid, oid, pos.cid)
         if kind then
-          known[oid] = { id = oid, kind = kind, name = name, name_ver = 3, x = pos.x, y = pos.y, z = pos.z }
+          known[oid] = { id = oid, kind = kind, name = name, name_ver = 4, name_exact = exact, x = pos.x, y = pos.y, z = pos.z }
           if ctx and ctx.log then
-            ctx.log(string.format("cached HUD target world=%d oid=%s kind=%s name=%s pos=(%.1f,%.1f,%.1f)", wid, tostring(oid), kind, tostring(name or ""), pos.x, pos.y, pos.z))
+            ctx.log(string.format("cached HUD target world=%d oid=%s kind=%s name=%s exact=%s pos=(%.1f,%.1f,%.1f)", wid, tostring(oid), kind, tostring(name or ""), tostring(exact), pos.x, pos.y, pos.z))
           end
         end
       end
@@ -461,9 +550,14 @@ local function scan_server_specials(ctx, g, manager, world_cls)
             local is_new = known[oid] == nil
             local entry = known[oid] or { id = oid }
             entry.kind = special_kind_label(st, ci)
-            if entry.name_ver ~= 3 then
-              entry.name = lookup_enemy_name(g, wid, oid, sd)
-              entry.name_ver = 3
+            if entry.name_ver ~= 4 or not entry.name_exact then
+              local tip_cid = hud_pos[oid] and hud_pos[oid].cid or 0
+              local name, exact = lookup_enemy_name(g, wid, oid, sd, tip_cid)
+              if name or entry.name_ver ~= 4 then
+                entry.name = name
+              end
+              entry.name_exact = exact
+              entry.name_ver = 4
             end
             if hud_pos[oid] then
               entry.x, entry.y, entry.z = hud_pos[oid].x, hud_pos[oid].y, hud_pos[oid].z
